@@ -2767,12 +2767,17 @@ class CrossfadeController(
                 }
                 if (samples.size < LOOP_ALIGN_SAMPLES / 2) return@launch
                 samples.sort()
-                val error = samples[samples.size / 2]
+                // A correction the sink has not applied yet is still part of what is measured:
+                // count it as already done, or it is requested a second time.
+                val pending = session.inPort.pendingShift.get().toDouble() / session.inPort.sampleRate.coerceAtLeast(1)
+                val measured = samples[samples.size / 2]
+                val error = measured + pending
                 val spread = samples.last() - samples.first()
                 Log.d(
                     TAG,
-                    "loop align $round: incoming ${"%+.2f".format(Locale.ROOT, error * 1000)}ms against the deck " +
-                        "(spread ${"%.2f".format(Locale.ROOT, spread * 1000)}ms)",
+                    "loop align $round: incoming ${"%+.2f".format(Locale.ROOT, measured * 1000)}ms against the deck " +
+                        "(pending ${"%+.2f".format(Locale.ROOT, pending * 1000)}ms, " +
+                        "spread ${"%.2f".format(Locale.ROOT, spread * 1000)}ms)",
                 )
                 session.recordAligned(error)
                 if (LoopMixSession.aligned(error)) return@launch
