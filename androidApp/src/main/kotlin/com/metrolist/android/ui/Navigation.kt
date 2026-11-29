@@ -69,6 +69,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.metrolist.android.ui.component.LocalGlassBackdrop
@@ -306,6 +308,15 @@ private fun LiquidNavBar(
         tabsCount = items.size,
         modifier = Modifier
             .fillMaxWidth()
+            .pointerInput(items, selectedIndex) {
+                // Taps: the drag handler in LiquidBottomTabs only moves the selection while dragging.
+                detectTapGestures { offset ->
+                    val index = (offset.x / (size.width.toFloat() / items.size))
+                        .toInt()
+                        .coerceIn(0, items.size - 1)
+                    onSelect(items[index].key)
+                }
+            }
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
     ) {
         val tabScale = LocalLiquidBottomTabScale.current
