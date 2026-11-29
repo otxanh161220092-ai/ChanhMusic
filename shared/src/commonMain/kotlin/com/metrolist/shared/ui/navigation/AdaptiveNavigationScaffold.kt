@@ -401,7 +401,7 @@ fun <T> AdaptiveNavigationScaffold(
                     }
                     if (platformBar) {
                         Box(Modifier.align(Alignment.BottomCenter)) {
-                            customBottomBar!!(selectedKey, onSelect)
+                            customBottomBar(selectedKey, onSelect)
                         }
                     }
                     if (floatingBar) {

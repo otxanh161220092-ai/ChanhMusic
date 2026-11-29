@@ -314,7 +314,7 @@ private fun LiquidNavBar(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(com.metrolist.android.ui.component.Capsule())
+                    .clip(com.metrolist.android.ui.component.liquidtabs.Capsule())
                     .graphicsLayer {
                         val scale = tabScale()
                         scaleX = scale
