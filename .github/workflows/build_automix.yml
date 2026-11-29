@@ -1,6 +1,6 @@
 name: Build Automix APK
 
-run-name: "Automix build: loop mix settle fix"
+run-name: "Automix build: revert finishLoop seek"
 
 on:
   workflow_dispatch:
