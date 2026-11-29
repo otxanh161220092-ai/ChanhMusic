@@ -1,0 +1,87 @@
+name: Build v14 Port APK
+
+run-name: "v14 port: base v14.0.1 (no changes yet)"
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: "temurin"
+
+      - name: Set Up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Restore signing keystore
+        id: keystore_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: automix-release.keystore
+          key: automix-release-keystore-v1
+
+      - name: Create signing keystore if missing
+        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore automix-release.keystore \
+            -storepass automixpass \
+            -alias automix \
+            -keypass automixpass \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Metrolist Automix,O=Personal,C=VN"
+
+      - name: Save signing keystore
+        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: automix-release.keystore
+          key: automix-release-keystore-v1
+
+      - name: Build Release APK
+        shell: bash
+        run: ./gradlew --console=plain :androidApp:assembleRelease -x lint -x lintRelease --warning-mode summary 2>&1 | tee build.log
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/automix-release.keystore
+          KEYSTORE_PASSWORD: automixpass
+          KEY_ALIAS: automix
+          KEY_PASSWORD: automixpass
+
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          MSG=$(grep -n -E "^e: |error:|FAILED|What went wrong|Execution failed|Caused by|> " build.log | tail -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build log::$MSG"
+
+      - name: Collect APK
+        run: |
+          mkdir -p signed
+          find androidApp/build/outputs/apk -name "*.apk" | head -n 5
+          cp "$(find androidApp/build/outputs/apk/release -name '*.apk' | head -n 1)" signed/metrolist-v14-port.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: metrolist-v14-port-apk
+          path: signed/metrolist-v14-port.apk
