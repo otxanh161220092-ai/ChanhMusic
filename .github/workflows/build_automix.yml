@@ -1,6 +1,6 @@
 name: Build Automix APK
 
-run-name: "Automix fix: align ignores pending shift"
+run-name: "Automix diag 2: loop plan numbers"
 
 on:
   workflow_dispatch:

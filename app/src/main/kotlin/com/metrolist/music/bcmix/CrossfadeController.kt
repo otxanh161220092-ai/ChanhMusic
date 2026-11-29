@@ -2772,6 +2772,18 @@ class CrossfadeController(
                 val pending = session.inPort.pendingShift.get().toDouble() / session.inPort.sampleRate.coerceAtLeast(1)
                 val measured = samples[samples.size / 2]
                 val error = measured + pending
+                if (round == 0) {
+                    val nowN = System.nanoTime()
+                    Log.d(
+                        TAG,
+                        "loop plan: inLoops=${session.plan.inLoops} inLoop=${session.plan.inn.loopStart}..${session.plan.inn.loopEnd} " +
+                            "outLoopStart=${session.plan.out.loopStart} elementAt=${session.clock.elementAt} " +
+                            "releaseAt=${session.clock.releaseAt} handoffAt=${session.clock.handoffAt} " +
+                            "handoverTrack=${session.handoverTrack} inStartAt=${session.inStartAt} " +
+                            "inStartTrack=${session.inStartTrack} m=${session.mixSeconds(nowN, true)} " +
+                            "player=${session.inPort.presentedSeconds(nowN, true)}",
+                    )
+                }
                 val spread = samples.last() - samples.first()
                 Log.d(
                     TAG,
