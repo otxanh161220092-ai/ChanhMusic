@@ -289,6 +289,8 @@ fun <T> AdaptiveNavigationScaffold(
     modifier: Modifier = Modifier,
     navigationVisible: Boolean = true,
     floatingNavigation: Boolean = false,
+    /** Platform-supplied bottom bar (e.g. liquid glass). Replaces the built-in bottom bar when set. */
+    customBottomBar: (@Composable (selectedKey: T?, onSelect: (T) -> Unit) -> Unit)? = null,
     floatingSeparateKey: T? = null,
     onFloatingNavigationHeightChanged: (Dp) -> Unit = {},
     onFloatingNavigationOccupiedHeightChanged: (Dp) -> Unit = {},
@@ -354,7 +356,8 @@ fun <T> AdaptiveNavigationScaffold(
             )
     val floatingBar = floatingNavigation && navigationSuiteType.isNavigationBar
     val slimBar = !floatingBar && navigationSuiteType.isShortNavigationBar
-    val customNavigation = desktopRail || floatingBar || slimBar
+    val platformBar = customBottomBar != null && navigationSuiteType.isNavigationBar
+    val customNavigation = desktopRail || floatingBar || slimBar || platformBar
     val density = LocalDensity.current
 
     // Keep the screen under one lookahead parent when navigation preferences or window size change.
@@ -395,6 +398,11 @@ fun <T> AdaptiveNavigationScaffold(
                     Box(Modifier.fillMaxSize().then(if (floatingBar || slimBar) Modifier.clipToBounds() else Modifier)) {
                         // Custom navigation layouts use the same content color as a Material surface.
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+                    }
+                    if (platformBar) {
+                        Box(Modifier.align(Alignment.BottomCenter)) {
+                            customBottomBar!!(selectedKey, onSelect)
+                        }
                     }
                     if (floatingBar) {
                         // Keep reporting zero height after the exit removes the animated bar.

@@ -52,6 +52,28 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.AdaptiveLayout
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationScaffold
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.Alignment
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.metrolist.android.ui.component.LocalGlassBackdrop
+import com.metrolist.android.ui.component.liquidtabs.LiquidBottomTabs
+import com.metrolist.android.ui.component.liquidtabs.LocalLiquidBottomTabScale
 import com.metrolist.shared.ui.navigation.LocalUseDesktopUi
 import com.metrolist.shared.ui.navigation.NavigationState
 import com.metrolist.shared.ui.navigation.Navigator
@@ -186,9 +208,22 @@ fun MetrolistNavigationScaffold(
             Modifier
         }
 
+    val glassBackdrop = rememberLayerBackdrop()
     AdaptiveNavigationScaffold(
         layout = adaptiveLayout,
         items = items,
+        customBottomBar = if (useFloatingNavigation || useDesktopUi || isTv) {
+            null
+        } else {
+            { selectedKey, onSelect ->
+                LiquidNavBar(
+                    items = items,
+                    selectedKey = selectedKey,
+                    onSelect = onSelect,
+                    backdrop = glassBackdrop,
+                )
+            }
+        },
         selectedKey = selectedScreen,
         onSelect = { screen ->
             if (screen == Screen.Search && suppressSearchClick) {
@@ -246,8 +281,65 @@ fun MetrolistNavigationScaffold(
                     },
                 )
         },
-        content = { content() },
+        content = {
+            CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
+                Box(Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) { content() }
+            }
+        },
     )
+}
+
+/** Liquid glass tab bar: one capsule holding every top-level tab, drawn over the recorded app content. */
+@Composable
+private fun LiquidNavBar(
+    items: List<AdaptiveNavigationItem<Screen>>,
+    selectedKey: Screen?,
+    onSelect: (Screen) -> Unit,
+    backdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
+) {
+    val selectedIndex = items.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
+    if (items.isEmpty()) return
+    LiquidBottomTabs(
+        selectedTabIndex = { selectedIndex },
+        onTabSelected = { index -> onSelect(items[index].key) },
+        backdrop = backdrop,
+        tabsCount = items.size,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+    ) {
+        val tabScale = LocalLiquidBottomTabScale.current
+        items.forEach { item ->
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(com.metrolist.android.ui.component.Capsule())
+                    .graphicsLayer {
+                        val scale = tabScale()
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            ) {
+                Icon(
+                    imageVector = if (item.key == selectedKey) item.selectedIcon else item.icon,
+                    contentDescription = item.label,
+                    tint = Color.Black,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = item.label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
 }
 
 private fun floatingNavigationItems(): List<Screen> =
