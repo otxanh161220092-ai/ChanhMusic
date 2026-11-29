@@ -1,5 +1,7 @@
 name: Build Automix APK
 
+run-name: "Automix build: loop mix settle fix"
+
 on:
   workflow_dispatch:
   push:

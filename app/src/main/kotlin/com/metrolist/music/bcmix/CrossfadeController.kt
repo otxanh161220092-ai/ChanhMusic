@@ -2831,9 +2831,21 @@ class CrossfadeController(
         )
         loopAlignJob?.cancel()
         loopAlignJob = null
+        // While the loop plays through the renderer, the incoming player's own clock stays
+        // where the loop started. Put it at the loop's position before handing over, otherwise
+        // it resumes from that stale point.
+        val into = incoming
+        val settleMs = if (session != null && handedOff && into != null) {
+            session.mixSeconds(System.nanoTime(), playing = false)
+                ?.let { m -> LoopMix.positionAt(session.clock, LoopMix.Side.IN, m) }
+                ?.let { (it * 1000).roundToLong() }
+        } else {
+            null
+        }
         loopSession = null
         session?.outPort?.disarm()
         session?.inPort?.disarm()
+        if (into != null && settleMs != null) into.seekTo(settleMs)
         finish()
         session?.renderer?.let(::closeLater)
     }
