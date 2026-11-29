@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: step 1a branding + assets"
+run-name: "v14 port: step 1a (retry): branding, assets, jitpack group"
 
 on:
   workflow_dispatch:

@@ -40,6 +40,7 @@ dependencyResolutionManagement {
                 includeGroup("com.github.nyxiereal.glyphmind")
                 includeGroup("com.github.MetrolistGroup.innertubex")
                 includeGroup("com.github.MetrolistGroup.quackjs")
+                includeGroup("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols")
             }
         }
         maven { setUrl("https://maven.aliyun.com/repository/public") }
