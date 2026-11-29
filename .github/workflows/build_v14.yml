@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: base v14.0.1 (no changes yet)"
+run-name: "v14 port: step 1a branding + assets"
 
 on:
   workflow_dispatch:
@@ -64,6 +64,7 @@ jobs:
         shell: bash
         run: ./gradlew --console=plain :androidApp:assembleRelease -x lint -x lintRelease --warning-mode summary 2>&1 | tee build.log
         env:
+          METROLIST_APPLICATION_ID: com.metrolist.music.automix.v14
           KEYSTORE_PATH: ${{ github.workspace }}/automix-release.keystore
           KEYSTORE_PASSWORD: automixpass
           KEY_ALIAS: automix
