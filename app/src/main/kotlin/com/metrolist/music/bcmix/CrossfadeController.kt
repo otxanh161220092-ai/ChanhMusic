@@ -2731,7 +2731,25 @@ class CrossfadeController(
         }
         publishLoopBeat(session, m, now)
         announceLoopPosition()
+        logLoopState(session, m, into, out)
         if (m >= session.clock.elementAt + LOOP_END_MARGIN_SECONDS) finishLoop()
+    }
+
+    private var lastLoopStateLogAt = 0L
+
+    /** Diagnostics only: once a second, where the incoming player really is during the mix. */
+    private fun logLoopState(session: LoopMixSession, m: Double, into: ExoPlayer, out: ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLoopStateLogAt < 1000L) return
+        lastLoopStateLogAt = now
+        Log.d(
+            TAG,
+            "loopstate m=${"%.2f".format(Locale.ROOT, m)} handedOff=$handedOff started=$loopIncomingStarted " +
+                "in[pos=${into.currentPosition} play=${into.isPlaying} pwr=${into.playWhenReady} state=${into.playbackState} " +
+                "sinkPos=${session.inPort.positionUs} shift=${session.inPort.pendingShift.get()}] " +
+                "out[pos=${out.currentPosition} play=${out.isPlaying} state=${out.playbackState}] " +
+                "shown=${loopPositionMs()}",
+        )
     }
 
     /**
@@ -2829,6 +2847,9 @@ class CrossfadeController(
             "loop mix done: incoming ${"%+.2f".format(Locale.ROOT, session?.alignedErrorMs ?: Double.NaN)}ms " +
                 "against the deck at the handover",
         )
+        incoming?.let {
+            Log.d(TAG, "loopstate at finish: in pos=${it.currentPosition} play=${it.isPlaying} pwr=${it.playWhenReady} state=${it.playbackState}")
+        }
         loopAlignJob?.cancel()
         loopAlignJob = null
         loopSession = null

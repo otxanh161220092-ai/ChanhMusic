@@ -1,6 +1,6 @@
 name: Build Automix APK
 
-run-name: "Automix build: revert finishLoop seek"
+run-name: "Automix diag: loopstate logs (no behaviour change)"
 
 on:
   workflow_dispatch:
