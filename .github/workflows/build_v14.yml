@@ -4,6 +4,8 @@ run-name: "v14 port: base v14.0.1 (no changes yet)"
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["feat/v14-port"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
