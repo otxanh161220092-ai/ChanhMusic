@@ -2845,8 +2845,10 @@ class CrossfadeController(
         loopSession = null
         session?.outPort?.disarm()
         session?.inPort?.disarm()
-        if (into != null && settleMs != null) into.seekTo(settleMs)
+        // Finish first: the seek below reports a SEEK discontinuity, and bail() must see the
+        // transition already over, or it would cancel the loop that just ended.
         finish()
+        if (into != null && settleMs != null) into.seekTo(settleMs)
         session?.renderer?.let(::closeLater)
     }
 
