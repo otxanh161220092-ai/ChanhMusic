@@ -965,7 +965,7 @@ fun PlayerScreen(
                     emptyList()
                 }
             // Portrait: the controls moved out of the bottom bar live in the more menu.
-            val shuffleTitle = stringResource(Res.string.shuffle)
+            val shuffleTitle = "Shuffle"
             val portraitMenuActions =
                 buildList {
                     if (!isListenTogetherGuest) {
