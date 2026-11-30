@@ -965,13 +965,14 @@ fun PlayerScreen(
                     emptyList()
                 }
             // Portrait: the controls moved out of the bottom bar live in the more menu.
+            val shuffleTitle = stringResource(Res.string.shuffle)
             val portraitMenuActions =
                 buildList {
                     if (!isListenTogetherGuest) {
                         add(
                             PlayerMenuAction(
                                 icon = MetrolistIcons.Rounded.Shuffle,
-                                title = stringResource(Res.string.shuffle),
+                                title = shuffleTitle,
                                 onClick = {
                                     showPlayerMenu = false
                                     viewModel.toggleShuffle()
@@ -995,18 +996,6 @@ fun PlayerScreen(
                                 onClick = {
                                     showPlayerMenu = false
                                     showSleepTimerDialog = true
-                                },
-                            ),
-                        )
-                    }
-                    if (!isTv) {
-                        add(
-                            PlayerMenuAction(
-                                icon = if (isDeviceConnectActive) MetrolistIcons.Filled.Devices else MetrolistIcons.Outlined.Devices,
-                                title = stringResource(Res.string.device_connect_title),
-                                onClick = {
-                                    showPlayerMenu = false
-                                    showDeviceConnectSheet = true
                                 },
                             ),
                         )
@@ -1640,13 +1629,13 @@ fun PlayerScreen(
                                                 hapticManager.toggle(!isLiked)
                                                 toggleDisplayedLike()
                                             },
+                                            onShowPlayerMenu = { hapticManager.perform(HapticEvent.PRESS); showPlayerMenu = true },
                                             onShareClick = {
                                                 Logger.d("Haptics", "Trigger PlayerScreen share click")
                                                 hapticManager.perform(HapticEvent.PRESS)
                                                 shareDisplayedSong()
                                             },
                                             onAltShareClick = {
-                                            onShowPlayerMenu = { hapticManager.perform(HapticEvent.PRESS); showPlayerMenu = true },
                                                 Logger.d("Haptics", "Trigger PlayerScreen alt share click")
                                                 hapticManager.perform(HapticEvent.PRESS)
                                                 copyDisplayedSongLink()
@@ -2390,6 +2379,8 @@ fun PlayerScreen(
                                         PlayerBottomControls(
                                             sleepTimerState = sleepTimerState,
                                             onCastClick = openCastDialog,
+                                            lyricsContentDescription = stringResource(Res.string.lyrics),
+                                            queueContentDescription = stringResource(Res.string.queue),
                                             isCasting = castState.isConnected,
                                             castContentDescription = stringResource(Res.string.cast),
                                             onShowSleepTimer = { showSleepTimerDialog = true },

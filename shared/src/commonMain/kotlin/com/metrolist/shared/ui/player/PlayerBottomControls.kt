@@ -119,6 +119,8 @@ internal fun PlayerBottomControls(
     onCastClick: (() -> Unit)? = null,
     isCasting: Boolean = false,
     castContentDescription: String = "",
+    lyricsContentDescription: String = "",
+    queueContentDescription: String = "",
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerConnection = LocalPlayerSession.current
@@ -184,7 +186,7 @@ internal fun PlayerBottomControls(
                 ) {
                     Icon(
                         imageVector = MetrolistIcons.Default.Lyrics,
-                        contentDescription = stringResource(Res.string.lyrics),
+                        contentDescription = lyricsContentDescription,
                         modifier = Modifier.size(24.dp),
                         tint = if (isLyricsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -214,7 +216,7 @@ internal fun PlayerBottomControls(
                 ) {
                     Icon(
                         imageVector = MetrolistIcons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = stringResource(Res.string.queue),
+                        contentDescription = queueContentDescription,
                         modifier = Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
