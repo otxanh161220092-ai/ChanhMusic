@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: star + control colours"
+run-name: "v14 port: star fix 2"
 
 on:
   workflow_dispatch:
