@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -618,3 +619,13 @@ fun PlayerLikeShareButtons(
         }
     }
 }
+
+/** Overlay blend drawn twice, so the element reads brighter than [playerControlBlend]. */
+fun Modifier.playerBrightBlend(): Modifier =
+    graphicsLayer {
+        blendMode = BlendMode.Overlay
+        compositingStrategy = CompositingStrategy.Offscreen
+    }.drawWithContent {
+        drawContent()
+        drawContent()
+    }
