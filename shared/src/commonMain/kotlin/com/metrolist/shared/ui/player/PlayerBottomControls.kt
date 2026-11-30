@@ -235,11 +235,19 @@ internal fun PlayerVolumeControl() {
     sliderState.value = volume
     val volumeDescription = stringResource(Res.string.volume)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 24.dp, top = 4.dp, bottom = 12.dp)
+                .playerControlBlend(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(MetrolistIcons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+        Icon(
+            MetrolistIcons.AutoMirrored.Filled.VolumeUp,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
         Slider(
             state = sliderState,
             onValueChange = playerConnection::setVolume,
