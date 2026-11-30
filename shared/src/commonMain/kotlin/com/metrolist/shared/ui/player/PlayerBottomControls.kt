@@ -116,6 +116,8 @@ internal fun PlayerBottomControls(
     controlHeight: Dp = QueuePeekHeight,
     touchTarget: Dp = 40.dp,
     showQueueHandle: Boolean = true,
+    onCastClick: (() -> Unit)? = null,
+    isCasting: Boolean = false,
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerConnection = LocalPlayerSession.current
@@ -227,7 +229,7 @@ internal fun PlayerBottomControls(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 if (isListenTogetherGuest) {
                     IconButton(
@@ -252,6 +254,37 @@ internal fun PlayerBottomControls(
                             contentDescription = stringResource(if (volume > 0.01f) Res.string.mute else Res.string.unmute),
                             modifier = Modifier.size(22.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (!isListenTogetherGuest) {
+                    Spacer(Modifier.size(touchTarget))
+                }
+
+                if (onCastClick != null) {
+                    IconButton(
+                        onClick = {
+                            hapticManager.perform(HapticEvent.PRESS)
+                            onCastClick()
+                        },
+                        modifier =
+                            Modifier
+                                .size(touchTarget)
+                                .focusedPlayerBorder(CircleShape)
+                                .navigationPopupSource()
+                                .playerControlBlend(),
+                        shapes = IconButtonDefaults.shapes(shape = CircleShape),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(
+                                containerColor = playerInactiveControlContainerColor(),
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = if (isCasting) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                            contentDescription = stringResource(Res.string.cast),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

@@ -2331,6 +2331,8 @@ fun PlayerScreen(
                                     } else {
                                         PlayerBottomControls(
                                             sleepTimerState = sleepTimerState,
+                                            onCastClick = openCastDialog,
+                                            isCasting = castState.isConnected,
                                             onShowSleepTimer = { showSleepTimerDialog = true },
                                             isShuffleOn = isShuffleOn,
                                             onToggleShuffle = viewModel::toggleShuffle,
