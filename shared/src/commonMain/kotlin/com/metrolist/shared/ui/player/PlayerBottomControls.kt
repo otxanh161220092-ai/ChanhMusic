@@ -164,7 +164,6 @@ internal fun PlayerBottomControls(
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
-        PlayerVolumeControl()
         Row(
             modifier =
                 Modifier

@@ -629,28 +629,6 @@ fun PlayerLikeShareButtons(
             )
         }
 
-        if (onMoreClick != null) {
-            Spacer(Modifier.width(8.dp))
-            ToggleButton(
-                checked = isMoreActive,
-                onCheckedChange = { onMoreClick() },
-                shapes =
-                    ToggleButtonDefaults.shapesFor(groupHeight),
-                contentPadding = PaddingValues(0.dp),
-                colors = buttonColors,
-                modifier =
-                    Modifier
-                        .size(buttonWidth, groupHeight)
-                        .semantics { contentDescription = moreDesc }
-                        .navigationPopupSource(),
-            ) {
-                Icon(
-                    MetrolistIcons.Default.MoreVert,
-                    contentDescription = null,
-                    modifier = Modifier.size(iconSize),
-                )
-            }
-        }
     }
 }
 
