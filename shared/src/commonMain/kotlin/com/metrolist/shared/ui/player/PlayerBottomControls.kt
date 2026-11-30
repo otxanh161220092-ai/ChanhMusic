@@ -238,7 +238,7 @@ internal fun PlayerVolumeControl() {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
                 .playerControlBlend(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
