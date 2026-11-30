@@ -2283,6 +2283,8 @@ fun PlayerScreen(
                                         }
                                     }
                                 }
+                                PlayerVolumeControl()
+
 
                                 playerControlsTransition.AnimatedVisibility(
                                     visible = { (expanded, minimalUi) -> !expanded && !minimalUi },
@@ -2376,7 +2378,6 @@ fun PlayerScreen(
                                             modifier = Modifier.padding(bottom = navigationBarBottomPadding),
                                         )
                                     } else {
-                                        PlayerVolumeControl()
                                         PlayerBottomControls(
                                             sleepTimerState = sleepTimerState,
                                             onCastClick = openCastDialog,
