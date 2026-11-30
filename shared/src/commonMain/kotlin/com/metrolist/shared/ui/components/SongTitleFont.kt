@@ -6,7 +6,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 
 /** Typeface key picked from a song title's vibe. Vietnamese titles only use faces with Vietnamese glyphs. */
-enum class SongTitleFace { SANS_VI, ROMANTIC_VI, CURSIVE_VI, DREAMY_VI, TECH, CAPS, HANDWRITTEN, PLAYFUL }
+enum class SongTitleFace { SANS_VI, ROMANTIC_VI, CURSIVE_VI, DREAMY_VI, ROUND_VI, MONO_VI, TECH, CAPS, HANDWRITTEN, PLAYFUL, ROUND, FUN, ELEGANT }
 
 /** Platform font for a title face. Android ships the bundled OFL fonts; other platforms fall back to system fonts. */
 expect fun songTitleFontFamily(face: SongTitleFace): FontFamily
@@ -19,16 +19,32 @@ private fun pickFace(title: String, vietnamese: Boolean): SongTitleFace {
     val lower = title.lowercase()
     val seed = title.sumOf { it.code }
     if (vietnamese) {
-        return listOf(SongTitleFace.SANS_VI, SongTitleFace.ROMANTIC_VI, SongTitleFace.CURSIVE_VI, SongTitleFace.DREAMY_VI)[seed % 4]
+        return listOf(
+            SongTitleFace.SANS_VI,
+            SongTitleFace.ROMANTIC_VI,
+            SongTitleFace.CURSIVE_VI,
+            SongTitleFace.DREAMY_VI,
+            SongTitleFace.ROUND_VI,
+            SongTitleFace.MONO_VI,
+        )[seed % 6]
     }
     return when {
         listOf("love", "heart", "kiss", "baby", "sweet", "honey", "darling", "cute").any { lower.contains(it) } -> SongTitleFace.PLAYFUL
         listOf("night", "dark", "cult", "death", "blood", "grudge", "devil", "hell", "sin", "dream", "sky", "angel", "heaven")
             .any { lower.contains(it) } -> SongTitleFace.DREAMY_VI
+        listOf("royal", "queen", "king", "gold", "elegant", "rich").any { lower.contains(it) } -> SongTitleFace.ELEGANT
         listOf("tech", "cyber", "robot", "digital", "neon", "code", "system").any { lower.contains(it) } -> SongTitleFace.TECH
         title.length >= 3 && title.count { it.isUpperCase() } * 2 >= title.count { it.isLetter() } -> SongTitleFace.CAPS
         listOf("happy", "summer", "fun", "party", "dance", "day").any { lower.contains(it) } -> SongTitleFace.HANDWRITTEN
-        else -> listOf(SongTitleFace.SANS_VI, SongTitleFace.ROMANTIC_VI, SongTitleFace.TECH, SongTitleFace.CAPS)[seed % 4]
+        else ->
+            listOf(
+                SongTitleFace.ROUND,
+                SongTitleFace.FUN,
+                SongTitleFace.ELEGANT,
+                SongTitleFace.TECH,
+                SongTitleFace.CAPS,
+                SongTitleFace.PLAYFUL,
+            )[seed % 6]
     }
 }
 
@@ -46,7 +62,7 @@ fun songTitleStyle(title: String, base: TextStyle): TextStyle {
             title.length <= 20 -> 0.9f
             else -> 0.78f
         }
-    val faceScale = if (face == SongTitleFace.CAPS) 1.2f else 1f
+    val faceScale = if (face == SongTitleFace.CAPS) 1.15f else 1f
     val scale = lengthScale * faceScale
     return base.copy(
         fontFamily = family,
