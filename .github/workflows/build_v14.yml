@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: star fix 2"
+run-name: "v14 port: song title fonts"
 
 on:
   workflow_dispatch:
