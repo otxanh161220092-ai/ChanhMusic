@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: step 2 revert mini player copy (build ok)"
+run-name: "v14 port: player overlay blend"
 
 on:
   workflow_dispatch:
