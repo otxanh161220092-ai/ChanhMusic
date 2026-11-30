@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: step 1b2 tap to switch tabs"
+run-name: "v14 port: step 1c fork bar copied verbatim"
 
 on:
   workflow_dispatch:
