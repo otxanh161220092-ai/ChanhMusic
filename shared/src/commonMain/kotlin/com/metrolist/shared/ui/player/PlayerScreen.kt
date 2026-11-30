@@ -1394,6 +1394,7 @@ fun PlayerScreen(
                                             isLoading = uiState.isLyricsLoading,
                                             textColor = textBackgroundColor,
                                             isCasting = castState.isConnected,
+                                            castContentDescription = stringResource(Res.string.cast),
                                             isBuffering = castState.isBuffering,
                                         )
                                     } else {

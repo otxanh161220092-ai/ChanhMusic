@@ -118,6 +118,7 @@ internal fun PlayerBottomControls(
     showQueueHandle: Boolean = true,
     onCastClick: (() -> Unit)? = null,
     isCasting: Boolean = false,
+    castContentDescription: String = "",
 ) {
     val hapticManager = rememberMetrolistHaptics()
     val playerConnection = LocalPlayerSession.current
@@ -283,7 +284,7 @@ internal fun PlayerBottomControls(
                     ) {
                         Icon(
                             imageVector = if (isCasting) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
-                            contentDescription = stringResource(Res.string.cast),
+                            contentDescription = castContentDescription,
                             modifier = Modifier.size(22.dp),
                         )
                     }
