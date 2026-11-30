@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: title font fix"
+run-name: "v14 port: title fonts android res"
 
 on:
   workflow_dispatch:
