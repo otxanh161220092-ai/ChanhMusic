@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: centred 3 buttons + volume"
+run-name: "v14 port: restore volume fn"
 
 on:
   workflow_dispatch:
