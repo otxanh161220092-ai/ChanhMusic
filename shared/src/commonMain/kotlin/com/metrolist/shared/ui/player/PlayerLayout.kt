@@ -1675,6 +1675,7 @@ internal fun PlayerActionRow(
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier,
     onAltShareClick: (() -> Unit)? = null,
+    onShowPlayerMenu: (() -> Unit)? = null,
 ) {
     if (isLyricsVisible) {
         val colors =
@@ -1784,6 +1785,7 @@ internal fun PlayerActionRow(
             onLikeClick = onLikeClick,
             onShareClick = onShareClick,
             onAltShareClick = onAltShareClick,
+            onMoreClick = onShowPlayerMenu,
             groupHeight = 40.dp,
             buttonWidth = 48.dp,
             iconSize = 20.dp,

@@ -964,6 +964,54 @@ fun PlayerScreen(
                 } else {
                     emptyList()
                 }
+            // Portrait: the controls moved out of the bottom bar live in the more menu.
+            val portraitMenuActions =
+                buildList {
+                    if (!isListenTogetherGuest) {
+                        add(
+                            PlayerMenuAction(
+                                icon = MetrolistIcons.Rounded.Shuffle,
+                                title = stringResource(Res.string.shuffle),
+                                onClick = {
+                                    showPlayerMenu = false
+                                    viewModel.toggleShuffle()
+                                },
+                            ),
+                        )
+                        add(
+                            PlayerMenuAction(
+                                icon = if (repeatMode == 1) MetrolistIcons.Rounded.RepeatOne else MetrolistIcons.Rounded.Repeat,
+                                title = stringResource(Res.string.repeat),
+                                onClick = {
+                                    showPlayerMenu = false
+                                    viewModel.toggleRepeat()
+                                },
+                            ),
+                        )
+                        add(
+                            PlayerMenuAction(
+                                icon = MetrolistIcons.Default.Bedtime,
+                                title = stringResource(Res.string.sleep_timer),
+                                onClick = {
+                                    showPlayerMenu = false
+                                    showSleepTimerDialog = true
+                                },
+                            ),
+                        )
+                    }
+                    if (!isTv) {
+                        add(
+                            PlayerMenuAction(
+                                icon = if (isDeviceConnectActive) MetrolistIcons.Filled.Devices else MetrolistIcons.Outlined.Devices,
+                                title = stringResource(Res.string.device_connect_title),
+                                onClick = {
+                                    showPlayerMenu = false
+                                    showDeviceConnectSheet = true
+                                },
+                            ),
+                        )
+                    }
+                }
             val queuePanelWidth = minOf(480.dp, screenWidth / 2)
             val queuePanelSlidePx = with(LocalDensity.current) { queuePanelWidth.toPx() } / 2f
             val queueSlideDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
@@ -1598,6 +1646,7 @@ fun PlayerScreen(
                                                 shareDisplayedSong()
                                             },
                                             onAltShareClick = {
+                                            onShowPlayerMenu = { hapticManager.perform(HapticEvent.PRESS); showPlayerMenu = true },
                                                 Logger.d("Haptics", "Trigger PlayerScreen alt share click")
                                                 hapticManager.perform(HapticEvent.PRESS)
                                                 copyDisplayedSongLink()
@@ -2515,7 +2564,7 @@ fun PlayerScreen(
                                 showPlayerMenu = false
                                 showSongDetails = true
                             },
-                            extraActions = landscapeMenuActions,
+                            extraActions = if (useLandscapeLayout) landscapeMenuActions else portraitMenuActions,
                         )
                     }
 

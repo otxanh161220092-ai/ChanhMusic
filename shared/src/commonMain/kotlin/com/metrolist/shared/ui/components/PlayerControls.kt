@@ -13,6 +13,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -399,6 +400,7 @@ fun PlayerLikeShareButtons(
     isMoreActive: Boolean = false,
     onAltShareClick: (() -> Unit)? = null,
 ) {
+    val moreOptionsDesc = stringResource(Res.string.more_options)
     val isTv = LocalIsTv.current
     val darkTheme = Settings.shared.getCurrentThemeIsDark()
 
@@ -473,7 +475,39 @@ fun PlayerLikeShareButtons(
                     .height(groupHeight)
                     .playerControlBlend(),
         ) {
-            if (!isTv) {
+            if (onMoreClick != null) {
+                customItem(
+                    buttonGroupContent = {
+                        val moreShape = ButtonGroupDefaults.connectedLeadingButtonShape
+                        Surface(
+                            shape = moreShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier =
+                                Modifier
+                                    .size(width = buttonWidth, height = groupHeight)
+                                    .clip(moreShape)
+                                    .clickable(onClick = onMoreClick)
+                                    .semantics { contentDescription = moreOptionsDesc },
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(MetrolistIcons.Default.MoreHoriz, contentDescription = null, modifier = Modifier.size(iconSize))
+                            }
+                        }
+                    },
+                    menuContent = { menuState ->
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(MetrolistIcons.Default.MoreHoriz, contentDescription = null) },
+                            text = { Text(moreOptionsDesc) },
+                            onClick = {
+                                onMoreClick()
+                                menuState.dismiss()
+                            },
+                        )
+                    },
+                )
+            }
+            if (!isTv && onMoreClick == null) {
                 customItem(
                     buttonGroupContent = {
                         val shareShape = ButtonGroupDefaults.connectedLeadingButtonShape

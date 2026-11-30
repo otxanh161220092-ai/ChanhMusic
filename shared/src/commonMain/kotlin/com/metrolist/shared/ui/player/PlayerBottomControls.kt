@@ -170,148 +170,53 @@ internal fun PlayerBottomControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            PlayerConnectedButtonGroup(
-                onQueueClick = onOpenQueue,
-                onLyricsClick = {
-                    Logger.d("Haptics", "Trigger PlayerScreen lyrics button click")
-                    hapticManager.toggle(!isLyricsVisible)
-                    onIsLyricsVisibleChange(!isLyricsVisible)
-                },
-                isLyricsActive = isLyricsVisible,
-                isQueueActive = false,
-                modifier = Modifier.weight(1f, fill = false),
-                compact = false,
-                volume = volume,
-                onVolumeChange = { newVolume -> playerConnection?.setVolume(newVolume) },
-                onShuffleClick =
-                    onToggleShuffle?.takeUnless { isListenTogetherGuest }?.let { toggleShuffle ->
-                        {
-                            Logger.d("Haptics", "Trigger PlayerScreen shuffle button click")
-                            hapticManager.toggle(!isShuffleOn)
-                            toggleShuffle()
-                        }
-                    },
-                isShuffled = isShuffleOn,
-                onRepeatClick =
-                    if (!isListenTogetherGuest) {
-                        {
-                            Logger.d("Haptics", "Trigger PlayerScreen repeat button click")
-                            hapticManager.perform(HapticEvent.PRESS)
-                            onToggleRepeat()
-                        }
-                    } else {
-                        null
-                    },
-                repeatMode =
-                    when (repeatMode) {
-                        1 -> RepeatMode.ONE
-                        2 -> RepeatMode.ALL
-                        else -> RepeatMode.OFF
-                    },
-                onSleepTimerClick =
-                    if (!isListenTogetherGuest) {
-                        {
-                            hapticManager.perform(HapticEvent.PRESS)
-                            onShowSleepTimer()
-                        }
-                    } else {
-                        null
-                    },
-                isSleepTimerActive = sleepTimerState.isActive,
-                sleepTimerDisplay =
-                    sleepTimerState.remainingMs
-                        ?.takeIf { sleepTimerState.isActive }
-                        ?.let(::formatSleepTimerRemaining),
-                sleepTimerContentDescription = sleepTimerContentDescription(sleepTimerState),
-                onDeviceConnectClick = onDeviceConnectClick,
-                isDeviceConnectActive = isDeviceConnectActive,
-                touchTarget = touchTarget,
-            )
-
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isListenTogetherGuest) {
-                    IconButton(
-                        onClick = {
-                            hapticManager.perform(HapticEvent.PRESS)
-                            if (volume > 0.01f) {
-                                playerConnection?.setVolume(0f)
-                            } else {
-                                playerConnection?.setVolume(lastAudibleVolume.coerceAtLeast(0.25f))
-                            }
-                        },
-                        modifier = Modifier.size(touchTarget),
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        Icon(
-                            imageVector =
-                                if (volume > 0.01f) {
-                                    MetrolistIcons.AutoMirrored.Filled.VolumeOff
-                                } else {
-                                    MetrolistIcons.AutoMirrored.Filled.VolumeUp
-                                },
-                            contentDescription = stringResource(if (volume > 0.01f) Res.string.mute else Res.string.unmute),
-                            modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                IconButton(
+                    onClick = {
+                        hapticManager.toggle(!isLyricsVisible)
+                        onIsLyricsVisibleChange(!isLyricsVisible)
+                    },
+                    modifier = Modifier.size(touchTarget).playerControlBlend(),
+                ) {
+                    Icon(
+                        imageVector = MetrolistIcons.Default.Lyrics,
+                        contentDescription = stringResource(Res.string.lyrics),
+                        modifier = Modifier.size(24.dp),
+                        tint = if (isLyricsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-
-                if (!isListenTogetherGuest) {
-                    Spacer(Modifier.size(touchTarget))
-                }
-
                 if (onCastClick != null) {
                     IconButton(
                         onClick = {
                             hapticManager.perform(HapticEvent.PRESS)
                             onCastClick()
                         },
-                        modifier =
-                            Modifier
-                                .size(touchTarget)
-                                .focusedPlayerBorder(CircleShape)
-                                .navigationPopupSource()
-                                .playerControlBlend(),
-                        shapes = IconButtonDefaults.shapes(shape = CircleShape),
-                        colors =
-                            IconButtonDefaults.iconButtonColors(
-                                containerColor = playerInactiveControlContainerColor(),
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
+                        modifier = Modifier.size(touchTarget).playerControlBlend(),
                     ) {
                         Icon(
                             imageVector = if (isCasting) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
                             contentDescription = castContentDescription,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-
-                FilledTonalIconButton(
+                IconButton(
                     onClick = {
                         hapticManager.perform(HapticEvent.PRESS)
-                        onShowPlayerMenu()
+                        onOpenQueue()
                     },
-                    shapes = IconButtonDefaults.shapes(shape = CircleShape),
-                    modifier =
-                        Modifier
-                            .size(touchTarget)
-                            .focusedPlayerBorder(CircleShape)
-                            .navigationPopupSource()
-                            .playerControlBlend(),
-                    colors =
-                        IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = playerInactiveControlContainerColor(),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
+                    modifier = Modifier.size(touchTarget).playerControlBlend(),
                 ) {
                     Icon(
-                        MetrolistIcons.Default.MoreVert,
-                        contentDescription = stringResource(Res.string.more_options),
+                        imageVector = MetrolistIcons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = stringResource(Res.string.queue),
                         modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
