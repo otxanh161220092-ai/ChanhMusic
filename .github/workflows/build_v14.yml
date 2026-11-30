@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: step 2 mini player (copied, to fix)"
+run-name: "v14 port: step 2 revert mini player copy (build ok)"
 
 on:
   workflow_dispatch:
