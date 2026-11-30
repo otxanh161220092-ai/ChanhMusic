@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: volume removed"
+run-name: "v14 port: star + control colours"
 
 on:
   workflow_dispatch:
