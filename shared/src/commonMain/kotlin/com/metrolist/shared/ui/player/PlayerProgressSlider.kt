@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.ui.components.playerControlBlend
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,7 @@ internal fun PlayerProgressSlider(
     progressColor: Color? = null,
     timerTextStyle: TextStyle = MaterialTheme.typography.labelMedium,
     isLive: Boolean = false,
+    blend: Boolean = false,
 ) {
     val active = LocalPlayerContentActive.current
     val positionActive = LocalPlayerPositionActive.current
@@ -155,6 +157,7 @@ internal fun PlayerProgressSlider(
             modifier =
                 Modifier
                     .onSizeChanged { trackWidthPx = it.width }
+                    .then(if (blend) Modifier.playerControlBlend() else Modifier)
                     .semantics {
                         contentDescription = positionLabel
                         stateDescription = timeDescription
@@ -224,7 +227,7 @@ internal fun PlayerProgressSlider(
 
     if (showTimers) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).then(if (blend) Modifier.playerControlBlend() else Modifier),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1374,10 +1375,11 @@ fun PlayerScreen(
                                         ).padding(horizontal = 24.dp)
                                         .padding(top = 16.dp),
                             ) {
+                                val infoRow: @Composable ColumnScope.() -> Unit = {
                                 Row(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().playerControlBlend(),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
                                         modifier = Modifier.weight(1f),
@@ -1508,6 +1510,7 @@ fun PlayerScreen(
                                                         color = textBackgroundColor.copy(alpha = 0.7f),
                                                         modifier =
                                                             Modifier
+                                                                .playerControlBlend()
                                                                 .then(
                                                                     if (usesFullscreenThumbnail) {
                                                                         Modifier.onGloballyPositioned { coordinates ->
@@ -2091,22 +2094,25 @@ fun PlayerScreen(
                                 }
 
                                 Spacer(modifier = Modifier.height(if (showLyricsOffsetEditor || compactPortraitHeight) 8.dp else 24.dp))
+                                if (!uiState.isLyricsVisible) infoRow()
+
+                                }
+                                if (uiState.isLyricsVisible) infoRow()
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                Box(modifier = Modifier.playerControlBlend()) {
-                                    PlayerProgressSlider(
-                                        viewModel = viewModel,
-                                        duration = duration,
-                                        isPlaying = isPlaying,
-                                        textBackgroundColor = textBackgroundColor,
-                                        canSeek = !isListenTogetherGuest,
-                                        isCasting = castState.isConnected,
-                                        songId = currentSong?.id,
-                                        progressColor = textBackgroundColor.takeIf { playerType == PlayerType.CLASSIC },
-                                        isLive = uiState.isLive || playbackResource?.isLive == true,
-                                    )
-                                }
+                                PlayerProgressSlider(
+                                    viewModel = viewModel,
+                                    duration = duration,
+                                    isPlaying = isPlaying,
+                                    textBackgroundColor = textBackgroundColor,
+                                    canSeek = !isListenTogetherGuest,
+                                    isCasting = castState.isConnected,
+                                    blend = true,
+                                    songId = currentSong?.id,
+                                    progressColor = textBackgroundColor.takeIf { playerType == PlayerType.CLASSIC },
+                                    isLive = uiState.isLive || playbackResource?.isLive == true,
+                                )
 
                                 playerControlsTransition.AnimatedVisibility(
                                     visible = { (expanded, minimalUi) ->
