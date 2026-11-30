@@ -113,11 +113,11 @@ data class PlayerControlAction(
     val trailingText: String? = null,
 )
 
-@Composable
 /** Light grey-white used by the player controls in every theme. */
 internal val PlayerGreyWhite = Color(0xFFDAD5D1)
 internal val PlayerGreyWhiteContent = Color(0xFF1C1B1F)
 
+@Composable
 internal fun playerInactiveControlContainerColor(): Color {
     val darkTheme = Settings.shared.getCurrentThemeIsDark()
     return MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (darkTheme) 0.5f else 1f)
