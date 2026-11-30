@@ -118,10 +118,9 @@ internal fun playerInactiveControlContainerColor(): Color {
 
 @Composable
 fun Modifier.playerControlBlend(): Modifier {
-    val playerBackground = Settings.shared.playerBackgroundStyle
-    val darkTheme = Settings.shared.getCurrentThemeIsDark()
+    // Overlay blend for every player control, as in the fork's player.
     return graphicsLayer {
-        blendMode = if (playerBackground != PlayerBackgroundStyle.SOLID && darkTheme) BlendMode.Screen else BlendMode.SrcOver
+        blendMode = BlendMode.Overlay
         compositingStrategy = CompositingStrategy.Offscreen
     }
 }
