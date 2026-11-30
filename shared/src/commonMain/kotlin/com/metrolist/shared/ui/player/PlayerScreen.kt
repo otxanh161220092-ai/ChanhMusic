@@ -2283,8 +2283,6 @@ fun PlayerScreen(
                                         }
                                     }
                                 }
-                                PlayerVolumeControl()
-
 
                                 playerControlsTransition.AnimatedVisibility(
                                     visible = { (expanded, minimalUi) -> !expanded && !minimalUi },
