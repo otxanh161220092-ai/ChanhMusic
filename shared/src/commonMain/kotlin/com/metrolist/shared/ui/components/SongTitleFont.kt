@@ -1,7 +1,6 @@
 package com.metrolist.shared.ui.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -42,7 +41,6 @@ private fun pickFace(title: String, vietnamese: Boolean): TitleFace {
 fun songTitleStyle(title: String, base: TextStyle): TextStyle {
     val face = pickFace(title, hasVietnamese(title))
     val family =
-        remember(face) {
             when (face) {
                 TitleFace.SANS_VI -> FontFamily(Font(Res.font.bevietnampro_regular, FontWeight.Normal))
                 TitleFace.ROMANTIC_VI -> FontFamily(Font(Res.font.playfairdisplay_italic, FontWeight.Normal, FontStyle.Italic))
@@ -53,7 +51,6 @@ fun songTitleStyle(title: String, base: TextStyle): TextStyle {
                 TitleFace.HANDWRITTEN -> FontFamily(Font(Res.font.caveat, FontWeight.Bold))
                 TitleFace.PLAYFUL -> FontFamily(Font(Res.font.pacifico_regular, FontWeight.Normal))
             }
-        }
     val lengthScale =
         when {
             title.length <= 10 -> 1f

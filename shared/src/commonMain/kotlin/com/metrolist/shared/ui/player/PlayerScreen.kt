@@ -219,6 +219,7 @@ import com.metrolist.shared.ui.components.lyrics.LyricsContrastScrim
 import com.metrolist.shared.ui.components.lyrics.LyricsOffsetEditor
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.components.playerBrightBlend
+import com.metrolist.shared.ui.components.songTitleStyle
 import com.metrolist.shared.ui.components.playerControlBlend
 import com.metrolist.shared.ui.components.rememberBottomSheetState
 import com.metrolist.shared.ui.components.rememberTrackMarquee
@@ -1508,12 +1509,14 @@ fun PlayerScreen(
                                                 Text(
                                                     text = displayedSong?.title ?: stringResource(Res.string.unknown),
                                                     style =
-                                                        if (usesCanvasThumbnail) {
-                                                            MaterialTheme.typography.titleMedium
-                                                        } else {
-                                                            MaterialTheme.typography.titleLarge
-                                                        },
-                                                    fontWeight = FontWeight.Bold,
+                                                        songTitleStyle(
+                                                            displayedSong?.title.orEmpty(),
+                                                            if (usesCanvasThumbnail) {
+                                                                MaterialTheme.typography.titleMedium
+                                                            } else {
+                                                                MaterialTheme.typography.titleLarge
+                                                            },
+                                                        ),
                                                     color = textBackgroundColor,
                                                     maxLines = 1,
                                                     softWrap = false,
