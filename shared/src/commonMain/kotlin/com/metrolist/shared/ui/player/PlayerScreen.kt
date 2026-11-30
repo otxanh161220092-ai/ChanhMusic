@@ -1394,7 +1394,6 @@ fun PlayerScreen(
                                             isLoading = uiState.isLyricsLoading,
                                             textColor = textBackgroundColor,
                                             isCasting = castState.isConnected,
-                                            castContentDescription = stringResource(Res.string.cast),
                                             isBuffering = castState.isBuffering,
                                         )
                                     } else {
@@ -2334,6 +2333,7 @@ fun PlayerScreen(
                                             sleepTimerState = sleepTimerState,
                                             onCastClick = openCastDialog,
                                             isCasting = castState.isConnected,
+                                            castContentDescription = stringResource(Res.string.cast),
                                             onShowSleepTimer = { showSleepTimerDialog = true },
                                             isShuffleOn = isShuffleOn,
                                             onToggleShuffle = viewModel::toggleShuffle,
