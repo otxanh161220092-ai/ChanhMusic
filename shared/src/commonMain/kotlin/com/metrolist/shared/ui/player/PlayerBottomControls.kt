@@ -238,20 +238,28 @@ internal fun PlayerVolumeControl() {
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 24.dp, top = 4.dp, bottom = 12.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)
                 .playerControlBlend(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val volumeIconTint = Color(0xFFCCCCCC)
         Icon(
-            MetrolistIcons.AutoMirrored.Filled.VolumeUp,
+            MetrolistIcons.AutoMirrored.Filled.VolumeOff,
             contentDescription = null,
             modifier = Modifier.size(24.dp),
+            tint = volumeIconTint,
         )
         Slider(
             state = sliderState,
             onValueChange = playerConnection::setVolume,
             modifier = Modifier.retainPlaybackKeyFocus().weight(1f).semantics { contentDescription = volumeDescription },
+        )
+        Icon(
+            MetrolistIcons.AutoMirrored.Filled.VolumeUp,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = volumeIconTint,
         )
     }
 }
