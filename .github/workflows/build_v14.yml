@@ -1,6 +1,6 @@
 name: Build v14 Port APK
 
-run-name: "v14 port: info row conditional 2"
+run-name: "v14 port: bottom 3 buttons + more menu"
 
 on:
   workflow_dispatch:
