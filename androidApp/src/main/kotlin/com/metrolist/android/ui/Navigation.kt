@@ -71,6 +71,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import com.metrolist.android.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.MaterialTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.metrolist.android.ui.component.LocalGlassBackdrop
@@ -285,13 +288,13 @@ fun MetrolistNavigationScaffold(
         },
         content = {
             CompositionLocalProvider(LocalGlassBackdrop provides glassBackdrop) {
-                Box(Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) { content() }
+                Box(Modifier.fillMaxSize().layerBackdrop(glassBackdrop).background(MaterialTheme.colorScheme.background)) { content() }
             }
         },
     )
 }
 
-/** Liquid glass tab bar: one capsule holding every top-level tab, drawn over the recorded app content. */
+/** Liquid glass tab bar, same code as the Metrolist fork's LiquidNavigationBar. */
 @Composable
 private fun LiquidNavBar(
     items: List<AdaptiveNavigationItem<Screen>>,
@@ -299,25 +302,32 @@ private fun LiquidNavBar(
     onSelect: (Screen) -> Unit,
     backdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
 ) {
-    val selectedIndex = items.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
-    if (items.isEmpty()) return
+    val selectedIndex = items
+        .indexOfFirst { it.key == selectedKey }
+        .coerceAtLeast(0)
+    val tabsCount = items.size
+    val iconColor = Color.Black
+    if (tabsCount == 0) return
+
     LiquidBottomTabs(
         selectedTabIndex = { selectedIndex },
-        onTabSelected = { index -> onSelect(items[index].key) },
+        onTabSelected = { index ->
+            if (index != selectedIndex) onSelect(items[index].key)
+        },
         backdrop = backdrop,
-        tabsCount = items.size,
+        tabsCount = tabsCount,
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(items, selectedIndex) {
-                // Taps: the drag handler in LiquidBottomTabs only moves the selection while dragging.
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp)
+            .pointerInput(tabsCount, items, selectedIndex, onSelect) {
                 detectTapGestures { offset ->
-                    val index = (offset.x / (size.width.toFloat() / items.size))
+                    val index = (offset.x / (size.width.toFloat() / tabsCount))
                         .toInt()
-                        .coerceIn(0, items.size - 1)
-                    onSelect(items[index].key)
+                        .coerceIn(0, tabsCount - 1)
+                    val screen = items[index].key
+                    onSelect(screen)
                 }
-            }
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+            },
     ) {
         val tabScale = LocalLiquidBottomTabScale.current
         items.forEach { item ->
@@ -335,16 +345,16 @@ private fun LiquidNavBar(
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
                 Icon(
-                    imageVector = if (item.key == selectedKey) item.selectedIcon else item.icon,
+                    painter = painterResource(id = tabIconRes(item.key)),
                     contentDescription = item.label,
-                    tint = Color.Black,
+                    tint = iconColor,
                     modifier = Modifier.size(28.dp),
                 )
                 Text(
                     text = item.label,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.Black,
+                    color = iconColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -352,6 +362,15 @@ private fun LiquidNavBar(
         }
     }
 }
+
+private fun tabIconRes(screen: Screen): Int =
+    when (screen) {
+        Screen.Home -> R.drawable.ic_tab_home
+        Screen.Search -> R.drawable.ic_tab_search
+        Screen.Library -> R.drawable.ic_tab_library
+        Screen.ListenTogether -> R.drawable.ic_tab_together
+        else -> R.drawable.ic_tab_home
+    }
 
 private fun floatingNavigationItems(): List<Screen> =
     buildList {
