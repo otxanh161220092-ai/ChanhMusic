@@ -93,6 +93,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
+import com.metrolist.shared.ui.icons.BcStarIcons
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -113,6 +114,10 @@ data class PlayerControlAction(
 )
 
 @Composable
+/** Light grey-white used by the player controls in every theme. */
+internal val PlayerGreyWhite = Color(0xFFDAD5D1)
+internal val PlayerGreyWhiteContent = Color(0xFF1C1B1F)
+
 internal fun playerInactiveControlContainerColor(): Color {
     val darkTheme = Settings.shared.getCurrentThemeIsDark()
     return MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (darkTheme) 0.5f else 1f)
@@ -239,8 +244,8 @@ fun PlayerPrimaryControls(
             interactionSource = prevInteractionSource,
             colors =
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = sideButtonContainerColor.copy(alpha = 0.8f),
-                    contentColor = sideButtonContentColor,
+                    containerColor = PlayerGreyWhite,
+                    contentColor = PlayerGreyWhiteContent,
                 ),
             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
             modifier =
@@ -276,6 +281,7 @@ fun PlayerPrimaryControls(
                     .widthIn(min = minPlayWidth)
                     .weight(playPauseWeight)
                     .tvFocusHighlight(playShape, scale = 1f, color = centerButtonContentColor)
+                    .playerBrightBlend()
                     .then(
                         if (playPauseFocusRequester != null) {
                             Modifier.focusRequester(playPauseFocusRequester)
@@ -370,8 +376,8 @@ fun PlayerPrimaryControls(
             interactionSource = nextInteractionSource,
             colors =
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = sideButtonContainerColor.copy(alpha = 0.85f),
-                    contentColor = sideButtonContentColor,
+                    containerColor = PlayerGreyWhite,
+                    contentColor = PlayerGreyWhiteContent,
                 ),
             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
             modifier =
@@ -448,17 +454,17 @@ fun PlayerLikeShareButtons(
 
     val buttonColors =
         ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (darkTheme) 0.5f else 1f),
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            containerColor = PlayerGreyWhite,
+            contentColor = PlayerGreyWhiteContent,
+            checkedContainerColor = Color.White,
+            checkedContentColor = PlayerGreyWhiteContent,
         )
     val likeButtonColors =
         ToggleButtonDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = PlayerGreyWhite,
+            contentColor = PlayerGreyWhiteContent,
+            checkedContainerColor = Color.White,
+            checkedContentColor = PlayerGreyWhiteContent,
         )
 
     Row(
@@ -605,7 +611,7 @@ fun PlayerLikeShareButtons(
                                 ).semantics { contentDescription = likeDesc },
                     ) {
                         Icon(
-                            if (isLiked) MetrolistIcons.Default.Favorite else MetrolistIcons.Outlined.FavoriteBorder,
+                            if (isLiked) BcStarIcons.StarFilled else BcStarIcons.Star,
                             contentDescription = null,
                             modifier = Modifier.size(iconSize),
                         )
@@ -615,7 +621,7 @@ fun PlayerLikeShareButtons(
                     DropdownMenuItem(
                         leadingIcon = {
                             Icon(
-                                if (isLiked) MetrolistIcons.Default.Favorite else MetrolistIcons.Outlined.FavoriteBorder,
+                                if (isLiked) BcStarIcons.StarFilled else BcStarIcons.Star,
                                 contentDescription = null,
                             )
                         },
