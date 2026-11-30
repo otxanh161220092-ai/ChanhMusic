@@ -1049,7 +1049,6 @@ internal fun LandscapePlayerContent(
                             touchTarget = if (compactHeight) 36.dp else 40.dp,
                         )
 
-                        overflowButton()
                     }
                 }
             }

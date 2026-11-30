@@ -73,6 +73,7 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.PlayerConnectedButtonGroup
 import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.formatSleepTimerRemaining
+import com.metrolist.shared.ui.components.playerBrightBlend
 import com.metrolist.shared.ui.components.playerControlBlend
 import com.metrolist.shared.ui.components.playerInactiveControlContainerColor
 import com.metrolist.shared.ui.haptics.HapticEvent
@@ -163,6 +164,7 @@ internal fun PlayerBottomControls(
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
+        PlayerVolumeControl()
         Row(
             modifier =
                 Modifier
@@ -170,81 +172,59 @@ internal fun PlayerBottomControls(
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            FilledTonalIconButton(
+                onClick = {
+                    hapticManager.toggle(!isLyricsVisible)
+                    onIsLyricsVisibleChange(!isLyricsVisible)
+                },
+                modifier = Modifier.size(64.dp).playerBrightBlend(),
+                colors =
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (isLyricsVisible) MaterialTheme.colorScheme.primary else playerInactiveControlContainerColor(),
+                        contentColor = if (isLyricsVisible) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
             ) {
-                IconButton(
-                    onClick = {
-                        hapticManager.toggle(!isLyricsVisible)
-                        onIsLyricsVisibleChange(!isLyricsVisible)
-                    },
-                    modifier = Modifier.size(touchTarget).playerControlBlend(),
-                ) {
-                    Icon(
-                        imageVector = MetrolistIcons.Default.Lyrics,
-                        contentDescription = lyricsContentDescription,
-                        modifier = Modifier.size(24.dp),
-                        tint = if (isLyricsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (onCastClick != null) {
-                    IconButton(
-                        onClick = {
-                            hapticManager.perform(HapticEvent.PRESS)
-                            onCastClick()
-                        },
-                        modifier = Modifier.size(touchTarget).playerControlBlend(),
-                    ) {
-                        Icon(
-                            imageVector = if (isCasting) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
-                            contentDescription = castContentDescription,
-                            modifier = Modifier.size(24.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                IconButton(
+                Icon(MetrolistIcons.Default.Lyrics, contentDescription = lyricsContentDescription, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            if (onCastClick != null) {
+                FilledTonalIconButton(
                     onClick = {
                         hapticManager.perform(HapticEvent.PRESS)
-                        onOpenQueue()
+                        onCastClick()
                     },
-                    modifier = Modifier.size(touchTarget).playerControlBlend(),
+                    modifier = Modifier.size(64.dp).playerBrightBlend(),
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = playerInactiveControlContainerColor(),
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ),
                 ) {
                     Icon(
-                        imageVector = MetrolistIcons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = queueContentDescription,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = if (isCasting) MetrolistIcons.Filled.Cast else MetrolistIcons.Outlined.Cast,
+                        contentDescription = castContentDescription,
+                        modifier = Modifier.size(28.dp),
                     )
                 }
+                Spacer(Modifier.width(16.dp))
+            }
+            FilledTonalIconButton(
+                onClick = {
+                    hapticManager.perform(HapticEvent.PRESS)
+                    onOpenQueue()
+                },
+                modifier = Modifier.size(64.dp).playerBrightBlend(),
+                colors =
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = playerInactiveControlContainerColor(),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ),
+            ) {
+                Icon(MetrolistIcons.AutoMirrored.Rounded.QueueMusic, contentDescription = queueContentDescription, modifier = Modifier.size(28.dp))
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun PlayerVolumeControl() {
-    val playerConnection = LocalPlayerSession.current ?: return
-    val volume by playerConnection.volume.collectWhilePlayerActive()
-    val sliderState = rememberSliderState(value = volume)
-    sliderState.value = volume
-    val volumeDescription = stringResource(Res.string.volume)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(MetrolistIcons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
-        Slider(
-            state = sliderState,
-            onValueChange = playerConnection::setVolume,
-            modifier = Modifier.retainPlaybackKeyFocus().weight(1f).semantics { contentDescription = volumeDescription },
-        )
     }
 }
 
