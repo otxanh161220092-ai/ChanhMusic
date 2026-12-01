@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.SwipeGestureHandler
+import com.metrolist.android.ui.screens.artist.AppleArtistHeader
 import com.metrolist.android.ui.components.AnimatedCoverVideo
 import com.metrolist.android.ui.components.handleItemClick
 import com.metrolist.android.ui.menu.AlbumMenu
@@ -278,6 +279,28 @@ fun ArtistScreenHost(
         description = displayArtist?.description?.takeIf(String::isNotBlank) ?: uiState.lastFmBio,
         aboutImageUrl = uiState.lastFmPhotoUrl ?: info?.thumbnail ?: info?.banner,
         onAboutClick = { info?.let { onNavigateToAboutArtist(it) } },
+        headerContent = { artist ->
+            val albums = sections.values.flatten().filterIsInstance<AlbumItem>()
+            AppleArtistHeader(
+                name = artist?.title ?: "",
+                thumbnailUrl = artist?.thumbnail,
+                description = artist?.description?.takeIf(String::isNotBlank) ?: uiState.lastFmBio,
+                isSubscribed = viewModel.shared.subscription.isSubscribed,
+                latestAlbum = albums.firstOrNull(),
+                latestVideo = null,
+                logoRes = null,
+                appleArt = null,
+                onPlay = { playArtistSongs(false) },
+                onToggleSubscribe = {
+                    viewModel.shared.toggleSubscription {
+                        Toast.makeText(context, subscriptionError, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onLatestAlbumClick = { album -> onNavigateToAlbum(album.id, albums, null) },
+                onLatestVideoClick = { song -> playerConnection?.playQueue(listOf(song), startIndex = 0, finite = true) },
+                onInfoClick = { info?.let { onNavigateToAboutArtist(it) } },
+            )
+        },
         headerVideoLayer =
             uiState.appleMusicVideoUrl
                 ?.takeIf { Settings.shared.enableAppleMusicArtistVideos && artworkAllowedOnNetwork }

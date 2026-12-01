@@ -238,6 +238,7 @@ fun ArtistScreen(
     listState: LazyListState? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     headerWindowInsets: WindowInsets = WindowInsets.statusBars,
+    headerContent: (@Composable (ArtistItem?) -> Unit)? = null,
     isSubscribed: Boolean = false,
     subscribeSuccessCount: Int = 0,
     showSubscribe: Boolean = false,
@@ -247,6 +248,7 @@ fun ArtistScreen(
     aboutImageUrl: String? = artist?.banner ?: artist?.thumbnail,
     onAboutClick: (() -> Unit)? = null,
     headerVideoLayer: (@Composable (Modifier) -> Unit)? = null,
+    headerContent: (@Composable (ArtistItem?) -> Unit)? = null,
     onAppBarVisibleChange: (Boolean) -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
@@ -292,6 +294,7 @@ fun ArtistScreen(
                 listState = state,
                 contentPadding = contentPadding,
                 headerWindowInsets = headerWindowInsets,
+                headerContent = headerContent,
                 isSubscribed = isSubscribed,
                 subscribeSuccessCount = subscribeSuccessCount,
                 showSubscribe = showSubscribe,
@@ -516,7 +519,9 @@ private fun ArtistScreenContent(
             contentPadding = contentPadding,
         ) {
             item(key = "artist_header", contentType = "header") {
-                ArtistHeader(
+                if (headerContent != null) {
+                    headerContent(artist)
+                } else ArtistHeader(
                     artist = artist,
                     isPlaceholder = isPlaceholder,
                     imageHeight = headerImageHeight,
