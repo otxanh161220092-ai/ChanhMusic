@@ -1105,7 +1105,6 @@ fun ListItem(
 )
 
 
-}
 
 private data class ArtistLink(
     val id: String?,
