@@ -150,7 +150,7 @@ class App :
     @OptIn(ExperimentalResourceApi::class)
     override fun onCreate() {
         super.onCreate()
-        com.metrolist.android.bcmix.canvas.data.CanvasCache.init(this)
+        com.metrolist.android.bcmix.canvas.CanvasCache.init(this)
         instance = this
         AndroidContextProvider.applicationContext = applicationContext
         val processName = currentProcessName()
