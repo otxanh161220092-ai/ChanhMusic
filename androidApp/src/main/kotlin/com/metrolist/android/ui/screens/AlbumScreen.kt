@@ -133,7 +133,7 @@ fun AlbumScreen(
     val appleStyle = true
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val playerConnection = LocalPlayerConnection.current
+    val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
     val isListenTogetherGuest = listenTogetherManager?.let { it.isInRoom && !it.isHost } ?: false
 
