@@ -118,6 +118,21 @@ import com.metrolist.android.ui.component.AppleCollectionHeader
 import com.metrolist.android.ui.component.LocalMenuState
 import com.metrolist.android.ui.component.NavigationTitle
 import com.metrolist.android.ui.component.AppleTrackRow
+import com.metrolist.android.ui.component.ClickableArtistText
+import com.metrolist.android.ui.component.SongListItem
+import com.metrolist.android.ui.component.YouTubeGridItem
+import com.metrolist.android.ui.component.OriginalBackSlot
+import com.metrolist.android.ui.menu.AlbumMenu
+import com.metrolist.android.ui.menu.SongMenu
+import com.metrolist.android.ui.utils.resize
+import com.metrolist.android.LocalMiniPlayerBottomInset
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
+import com.metrolist.android.ui.screens.toAlbumItem
 import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.ui.component.AppleTopBarActionButtons
 import com.metrolist.android.ui.component.FloatingBackState
@@ -156,7 +171,7 @@ fun AlbumScreen(
 
     val albumWithSongs by database.albumWithSongs(albumId).collectAsStateWithLifecycle(initialValue = null)
     val playlistId = albumWithSongs?.album?.playlistId
-    val albumPage by viewModel.albumPage.collectAsStateWithLifecycle()
+    val albumPage by viewModel.albumPage
     val otherVersions = albumPage?.otherVersions.orEmpty()
     val hideExplicit = false  // TODO wire to v14 setting
     val hideVideoSongs = false  // TODO wire to v14 setting
@@ -240,7 +255,7 @@ fun AlbumScreen(
 
     AppleCollectionContainer(thumbnailUrl = albumWithSongs?.album?.thumbnailUrl, enabled = appleStyle) {
     LazyColumn(
-        contentPadding = appleCollectionContentPadding(LocalPlayerAwareWindowInsets.current.asPaddingValues(), appleStyle),
+        contentPadding = appleCollectionContentPadding(PaddingValues(bottom = LocalMiniPlayerBottomInset.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), appleStyle),
     ) {
         val albumWithSongs = albumWithSongs
         if (albumWithSongs != null && albumWithSongs.songs.isNotEmpty() && appleStyle) {
@@ -289,10 +304,7 @@ fun AlbumScreen(
                         },
                         onMore = {
                             menuState.show {
-                                AlbumMenu(
-                                    originalAlbum = Album(albumWithSongs.album, albumWithSongs.artists),
-                                    onDismiss = menuState::dismiss,
-                                )
+                                AlbumMenu(album = albumWithSongs.toAlbumItem(), onDismiss = menuState::dismiss)
                             }
                         },
                     )
@@ -549,10 +561,7 @@ fun AlbumScreen(
                                 IconButton(
                                     onClick = {
                                         menuState.show {
-                                            SongMenu(
-                                                originalSong = song,
-                                                onDismiss = menuState::dismiss,
-                                            )
+                                            SongMenu(song = song.toPlaybackSongItem(), isLiked = song.song.liked, onDismiss = menuState::dismiss)
                                         }
                                     },
                                 ) {
@@ -765,10 +774,7 @@ fun AlbumScreen(
                                             onLongClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 menuState.show {
-                                                    YouTubeAlbumMenu(
-                                                        albumItem = item,
-                                                        onDismiss = menuState::dismiss,
-                                                    )
+                                                    AlbumMenu(album = item, onDismiss = menuState::dismiss)
                                                 }
                                             },
                                         ).animateItem(),
@@ -806,10 +812,7 @@ fun AlbumScreen(
                         onMore = {
                             albumWithSongs?.let { current ->
                                 menuState.show {
-                                    AlbumMenu(
-                                        originalAlbum = Album(current.album, current.artists),
-                                        onDismiss = menuState::dismiss,
-                                    )
+                                    AlbumMenu(album = current.toAlbumItem(), onDismiss = menuState::dismiss)
                                 }
                             }
                         },
@@ -837,7 +840,7 @@ fun AlbumScreen(
             }
         },
         navigationIcon = {
-            com.metrolist.music.ui.component.OriginalBackSlot {
+            OriginalBackSlot {
             if (inSelectMode) {
                 IconButton(onClick = onExitSelectionMode) {
                     Icon(
@@ -846,10 +849,7 @@ fun AlbumScreen(
                     )
                 }
             } else {
-                IconButton(
-                    onClick = onBackClick,
-                    onLongClick = onBackClick,
-                ) {
+                IconButton(onClick = onBackClick) {
                     Icon(
                         painter = painterResource(R.drawable.arrow_back),
                         contentDescription = null,
@@ -875,7 +875,7 @@ fun AlbumScreen(
                     enabled = selection.isNotEmpty(),
                     onClick = {
                         menuState.show {
-                            SelectionSongMenu(
+                            AlbumSelectionMenu(
                                 songSelection =
                                     selection.mapNotNull { songId ->
                                         filteredSongs.find { it.id == songId }
@@ -895,4 +895,24 @@ fun AlbumScreen(
         },
         colors = appleTopBarColors(appleStyle, albumWithSongs?.album?.thumbnailUrl),
     )
+}
+
+
+@Composable
+private fun AlbumSelectionMenu(
+    songSelection: List<com.metrolist.shared.db.entities.Song>,
+    onDismiss: () -> Unit,
+    clearAction: () -> Unit,
+) {
+    // TODO: port the full v14 selection-songs menu; for now Play / Queue the selected songs.
+    val playerConnection = LocalPlayerConnection.current ?: return
+    val items = songSelection.map { it.toPlaybackSongItem() }
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(text = stringResource(R.string.play), style = MaterialTheme.typography.titleMedium)
+        Surface(onClick = {
+            playerConnection.playQueue(items, 0, null, finite = true)
+            clearAction()
+            onDismiss()
+        }) { Text(text = stringResource(R.string.play), modifier = Modifier.padding(12.dp)) }
+    }
 }

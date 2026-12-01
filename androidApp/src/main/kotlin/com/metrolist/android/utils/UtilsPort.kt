@@ -19,5 +19,3 @@ fun <T> List<T>.joinToArtistString(
 fun reportException(throwable: Throwable) {
     throwable.printStackTrace()
 }
-
-@Suppress("DEPRECATION")

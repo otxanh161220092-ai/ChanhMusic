@@ -38,3 +38,13 @@ fun Song.toPlaybackSongItem(): com.metrolist.shared.model.SongItem =
         isExplicit = song.explicit,
         year = song.year,
     )
+
+fun AlbumWithSongs.toAlbumItem(): com.metrolist.shared.model.AlbumItem =
+    com.metrolist.shared.model.AlbumItem(
+        id = album.id,
+        title = album.title,
+        thumbnail = album.thumbnailUrl,
+        artists = artists.map { com.metrolist.shared.model.ArtistTiny(id = it.id, name = it.name) },
+        year = album.year?.toString(),
+        playlistId = album.playlistId,
+    )

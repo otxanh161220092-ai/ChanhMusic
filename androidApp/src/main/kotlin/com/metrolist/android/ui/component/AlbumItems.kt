@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.zIndex
 import com.metrolist.shared.ui.navigation.LocalNavigator
+import androidx.compose.runtime.collectAsState
 import com.metrolist.shared.ui.navigation.Screen
 import com.metrolist.shared.constants.currentGridThumbnailHeight
 import androidx.media3.exoplayer.offline.Download
@@ -254,7 +255,7 @@ fun SongListItem(
             Icon.Library()
         }
         if (showDownloadIcon) {
-            SongDownloadBadge(item.id)
+            SongDownloadBadge(song.id)
         }
     },
     isSelected: Boolean = false,
@@ -352,7 +353,7 @@ fun YouTubeGridItem(
         ) {
             Icon.Favorite()
         }
-        if (item is SongItem && item.explicit) Icon.Explicit()
+        if (item is SongItem && item.isExplicit) Icon.Explicit()
         // if (item is SongItem && song?.song?.inLibrary != null) Icon.Library()
         if (item is SongItem) {
             SongDownloadBadge(item.id)
