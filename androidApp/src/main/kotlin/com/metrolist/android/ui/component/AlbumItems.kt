@@ -91,7 +91,6 @@ import androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING
 import androidx.media3.exoplayer.offline.Download.STATE_QUEUED
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.metrolist.innertube.YouTube
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.EpisodeItem
@@ -101,7 +100,6 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.shared.db.MusicDatabase
 import org.koin.compose.koinInject
-import androidx.media3.exoplayer.offline.Download
 import kotlinx.coroutines.flow.flowOf
 import com.metrolist.shared.settings.Settings
 import com.metrolist.android.playback.LocalPlayerConnection
@@ -113,13 +111,9 @@ import com.metrolist.android.constants.ListThumbnailSize
 import com.metrolist.android.constants.SmallGridThumbnailHeight
 import com.metrolist.android.constants.ThumbnailCornerRadius
 import com.metrolist.shared.db.entities.AlbumEntity
-import com.metrolist.music.db.entities.Artist
 import com.metrolist.shared.db.entities.ArtistEntity
 import com.metrolist.shared.db.entities.Playlist
 import com.metrolist.shared.db.entities.Song
-import com.metrolist.music.extensions.toMediaItem
-import com.metrolist.music.models.MediaMetadata
-import com.metrolist.music.playback.queues.LocalAlbumRadio
 import com.metrolist.android.ui.utils.resize
 import com.metrolist.android.utils.joinByBullet
 import com.metrolist.android.utils.joinToArtistString
@@ -155,7 +149,7 @@ fun ClickableArtistText(
 @JvmName("ClickableArtistTextInnerTube")
 @Composable
 fun ClickableArtistText(
-    artists: List<com.metrolist.innertube.models.Artist>,
+    artists: List<com.metrolist.shared.model.ArtistTiny>,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodySmall,
     maxLines: Int = 1,
@@ -173,7 +167,7 @@ fun ClickableArtistText(
 @JvmName("ClickableArtistTextMedia")
 @Composable
 fun ClickableArtistText(
-    artists: List<MediaMetadata.Artist>,
+    artists: List<com.metrolist.shared.model.ArtistTiny>,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodySmall,
     color: Color = LocalContentColor.current,
