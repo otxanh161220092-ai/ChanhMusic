@@ -99,21 +99,19 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
-import com.metrolist.music.LocalDatabase
-import com.metrolist.music.LocalArtistNameAliases
-import com.metrolist.music.LocalDownloadUtil
-import com.metrolist.music.LocalNavController
+import com.metrolist.shared.db.MusicDatabase
+import org.koin.compose.koinInject
+import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.flow.flowOf
+import com.metrolist.shared.settings.Settings
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.R
-import com.metrolist.music.constants.CropAlbumArtKey
-import com.metrolist.music.constants.GridItemSize
-import com.metrolist.music.constants.GridItemsSizeKey
-import com.metrolist.music.constants.GridThumbnailHeight
-import com.metrolist.music.constants.ListItemHeight
-import com.metrolist.music.constants.ListThumbnailSize
-import com.metrolist.music.constants.SmallGridThumbnailHeight
-import com.metrolist.music.constants.SwipeToSongKey
-import com.metrolist.music.constants.ThumbnailCornerRadius
+import com.metrolist.shared.settings.GridItemSize
+import com.metrolist.android.constants.GridThumbnailHeight
+import com.metrolist.android.constants.ListItemHeight
+import com.metrolist.android.constants.ListThumbnailSize
+import com.metrolist.android.constants.SmallGridThumbnailHeight
+import com.metrolist.android.constants.ThumbnailCornerRadius
 import com.metrolist.shared.db.entities.AlbumEntity
 import com.metrolist.music.db.entities.Artist
 import com.metrolist.shared.db.entities.ArtistEntity
@@ -126,9 +124,7 @@ import com.metrolist.android.ui.utils.resize
 import com.metrolist.android.utils.joinByBullet
 import com.metrolist.android.utils.joinToArtistString
 import com.metrolist.android.utils.makeTimeString
-import com.metrolist.music.utils.ArtistNameAliases
-import com.metrolist.music.utils.rememberEnumPreference
-import com.metrolist.music.utils.rememberPreference
+import com.metrolist.android.utils.ArtistNameAliases
 import com.metrolist.android.utils.reportException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,9 +197,9 @@ private fun ArtistLinksText(
     maxLines: Int,
     overflow: TextOverflow,
 ) {
-    val navController = LocalNavController.current
+    val navController: androidx.navigation.NavController? = null  // TODO v14 navigation via callbacks
     val andString = stringResource(R.string.and)
-    val artistNameAliases = LocalArtistNameAliases.current
+    val artistNameAliases = Settings.shared.artistNameAliases
     val annotatedString = remember(artists, andString, color, artistNameAliases) {
         buildAnnotatedString {
             artists.forEachIndexed { index, artist ->
@@ -258,7 +254,7 @@ fun SongListItem(
             Icon.Library()
         }
         if (showDownloadIcon) {
-            val download by LocalDownloadUtil.current.getDownload(song.id)
+            val download by flowOf<Download?>(null).collectAsState(null)
                 .collectAsStateWithLifecycle(initialValue = null)
             Icon.Download(download?.state)
         }
@@ -269,8 +265,8 @@ fun SongListItem(
     isSwipeable: Boolean = true,
     trailingContent: @Composable RowScope.() -> Unit = {},
 ) {
-    val artistNameAliases = LocalArtistNameAliases.current
-    val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
+    val artistNameAliases = Settings.shared.artistNameAliases
+    val swipeEnabled = Settings.shared.swipeToSong
     val appleStyle = true
     val explicitTitleBadge: @Composable RowScope.() -> Unit = { Icon.Explicit() }
 
@@ -345,7 +341,7 @@ fun YouTubeGridItem(
     modifier: Modifier = Modifier,
     coroutineScope: CoroutineScope? = null,
     badges: @Composable RowScope.() -> Unit = {
-        val database = LocalDatabase.current
+        val database = koinInject<MusicDatabase>()
         val song by produceState<Song?>(initialValue = null, item.id) {
             if (item is SongItem) value = database.song(item.id).firstOrNull()
         }
@@ -361,7 +357,7 @@ fun YouTubeGridItem(
         if (item.explicit) Icon.Explicit()
         // if (item is SongItem && song?.song?.inLibrary != null) Icon.Library()
         if (item is SongItem) {
-            val download by LocalDownloadUtil.current.getDownload(item.id).collectAsStateWithLifecycle(null)
+            val download by flowOf<Download?>(null).collectAsStateWithLifecycle(null)
             Icon.Download(download?.state)
         }
     },
@@ -374,7 +370,7 @@ fun YouTubeGridItem(
     title = {
         Text(
             text = if (item is ArtistItem) {
-                ArtistNameAliases.resolve(LocalArtistNameAliases.current, item.id, item.title)
+                ArtistNameAliases.resolve(Settings.shared.artistNameAliases, item.id, item.title)
             } else {
                 item.title
             },
@@ -387,7 +383,7 @@ fun YouTubeGridItem(
         )
     },
      subtitle = {
-         val artistNameAliases = LocalArtistNameAliases.current
+         val artistNameAliases = Settings.shared.artistNameAliases
          val artistSeparator = " ${stringResource(R.string.and)} "
          val subtitle = when (item) {
              is SongItem -> joinByBullet(item.artists.joinToArtistString(artistSeparator) { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, makeTimeString(item.duration?.times(1000L)))
@@ -409,7 +405,7 @@ fun YouTubeGridItem(
     },
     badges = badges,
     thumbnailContent = {
-        val database = LocalDatabase.current
+        val database = koinInject<MusicDatabase>()
         val playerConnection = LocalPlayerConnection.current ?: return@GridItem
         val scope = rememberCoroutineScope()
 
@@ -463,7 +459,7 @@ fun ItemThumbnail(
     isSelected: Boolean = false,
     thumbnailRatio: Float = 1f
 ) {
-    val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
+    val cropAlbumArt = Settings.shared.cropAlbumArt
     
     Box(
         contentAlignment = Alignment.Center,
@@ -545,7 +541,7 @@ fun LocalThumbnail(
     playButtonVisible: Boolean = false,
     thumbnailRatio: Float = 1f
 ) {
-    val cropAlbumArt by rememberPreference(CropAlbumArtKey, false)
+    val cropAlbumArt = Settings.shared.cropAlbumArt
     
     Box(
         contentAlignment = Alignment.Center,
@@ -929,6 +925,8 @@ object Icon {
         }
     }
 }
+
+const val ActiveBoxAlpha = 0.6f
 
 /** Play glyph: BitChord's rounded triangle inside Apple collections, the stock glyph elsewhere. */
 @Composable
