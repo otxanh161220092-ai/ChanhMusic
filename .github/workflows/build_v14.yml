@@ -33,15 +33,25 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Write signing keystore from secret
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > automix-release.keystore
+            echo "Using keystore from secret"
+          fi
+
       - name: Restore signing keystore
         id: keystore_cache
+        if: hashFiles('automix-release.keystore') == ''
         uses: actions/cache/restore@v4
         with:
           path: automix-release.keystore
           key: automix-release-keystore-v1
 
       - name: Create signing keystore if missing
-        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        if: hashFiles('automix-release.keystore') == '' && steps.keystore_cache.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -v \
             -keystore automix-release.keystore \
@@ -54,7 +64,7 @@ jobs:
             -dname "CN=Metrolist Automix,O=Personal,C=VN"
 
       - name: Save signing keystore
-        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        if: hashFiles('automix-release.keystore') == '' && steps.keystore_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: automix-release.keystore
