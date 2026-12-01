@@ -145,6 +145,7 @@ fun AlbumScreen(
 
     val albumWithSongs by database.albumWithSongs(albumId).collectAsStateWithLifecycle(initialValue = null)
     val playlistId = albumWithSongs?.album?.playlistId
+    val albumPage by viewModel.albumPage.collectAsStateWithLifecycle()
     val otherVersions = albumPage?.otherVersions.orEmpty()
     val hideExplicit = false  // TODO wire to v14 setting
     val hideVideoSongs = false  // TODO wire to v14 setting
