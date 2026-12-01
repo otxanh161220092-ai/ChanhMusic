@@ -35,11 +35,11 @@ jobs:
 
       - name: Write signing keystore from secret
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > automix-release.keystore
-            echo "Using keystore from secret"
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > automix-release.keystore
+            echo "Using the persistent keystore that the main builds already use"
           fi
 
       - name: Restore signing keystore
@@ -76,9 +76,9 @@ jobs:
         env:
           METROLIST_APPLICATION_ID: com.metrolist.music.automix.v14
           KEYSTORE_PATH: ${{ github.workspace }}/automix-release.keystore
-          KEYSTORE_PASSWORD: automixpass
-          KEY_ALIAS: automix
-          KEY_PASSWORD: automixpass
+          KEYSTORE_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
+          KEY_PASSWORD: android
 
       - name: Report build errors
         if: failure()
