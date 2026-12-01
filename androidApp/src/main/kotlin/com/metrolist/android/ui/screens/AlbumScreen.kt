@@ -92,6 +92,7 @@ import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.state.AlbumLikeState
 import com.metrolist.shared.api.playlistPageForPlayback
 import org.koin.compose.koinInject
 import androidx.compose.runtime.produceState
@@ -414,9 +415,7 @@ fun AlbumScreen(
                         // Like Button - Smaller secondary button
                         Surface(
                             onClick = {
-                                database.query {
-                                    update(albumWithSongs.album.toggleLike())
-                                }
+                                albumPage?.let { AlbumLikeState.toggleAlbumLike(it.album, it.songs) {} }
                             },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -809,7 +808,7 @@ fun AlbumScreen(
                     AppleTopBarActionButtons(
                         isInLibrary = albumWithSongs?.album?.bookmarkedAt != null,
                         onAdd = {
-                            albumWithSongs?.album?.let { current -> database.query { update(current.toggleLike()) } }
+                            albumPage?.let { AlbumLikeState.toggleAlbumLike(it.album, it.songs) {} }
                         },
                         onMore = {
                             albumWithSongs?.let { current ->

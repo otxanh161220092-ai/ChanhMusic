@@ -110,7 +110,7 @@ import com.metrolist.android.constants.ListItemHeight
 import com.metrolist.android.constants.ListThumbnailSize
 import com.metrolist.android.constants.SmallGridThumbnailHeight
 import com.metrolist.android.constants.ThumbnailCornerRadius
-import com.metrolist.shared.db.entities.AlbumEntity
+import com.metrolist.shared.db.entities.Album
 import com.metrolist.shared.db.entities.ArtistEntity
 import com.metrolist.shared.db.entities.Playlist
 import com.metrolist.shared.db.entities.Song
@@ -120,6 +120,10 @@ import com.metrolist.android.utils.joinToArtistString
 import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.utils.ArtistNameAliases
 import com.metrolist.android.utils.reportException
+import com.metrolist.android.ui.screens.albumWithSongs
+import com.metrolist.android.ui.screens.toPlaybackSongItem
+import com.metrolist.shared.db.storeAlbumPage
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -337,10 +341,10 @@ fun YouTubeGridItem(
     badges: @Composable RowScope.() -> Unit = {
         val database = koinInject<MusicDatabase>()
         val song by produceState<Song?>(initialValue = null, item.id) {
-            if (item is SongItem) value = database.song(item.id).firstOrNull()
+            if (item is SongItem) value = database.dao().song(item.id).firstOrNull()
         }
         val album by produceState<Album?>(initialValue = null, item.id) {
-            if (item is AlbumItem) value = database.album(item.id).firstOrNull()
+            if (item is AlbumItem) value = database.dao().album(item.id).firstOrNull()
         }
 
         if (item is SongItem && song?.song?.liked == true ||
@@ -422,14 +426,21 @@ fun YouTubeGridItem(
                 scope.launch(Dispatchers.IO) {
                     var albumWithSongs = database.albumWithSongs(item.id).first()
                     if (albumWithSongs?.songs.isNullOrEmpty()) {
-                        YouTube.album(item.id).onSuccess { albumPage ->
-                            database.transaction { insert(albumPage) }
+                        runCatching {
+                            GlobalYouTubeRepository.instance.getAlbum(item.id, loadAllPages = false, applyContentFilters = false)
+                        }.onSuccess { albumPage ->
+                            albumPage?.let { database.storeAlbumPage(it) }
                             albumWithSongs = database.albumWithSongs(item.id).first()
                         }.onFailure { reportException(it) }
                     }
-                    albumWithSongs?.let {
+                    albumWithSongs?.let { stored ->
                         withContext(Dispatchers.Main) {
-                            playerConnection.playQueue(LocalAlbumRadio(it))
+                            playerConnection.playQueue(
+                                stored.songs.map { it.toPlaybackSongItem() },
+                                0,
+                                stored.album.title,
+                                finite = true,
+                            )
                         }
                     }
                 }
@@ -1099,4 +1110,89 @@ fun ListItem(
 private data class ArtistLink(
     val id: String?,
     val name: String,
+)
+
+@Composable
+fun GridItem(
+    modifier: Modifier = Modifier,
+    title: @Composable () -> Unit,
+    subtitle: @Composable () -> Unit,
+    badges: @Composable RowScope.() -> Unit = {},
+    thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
+    thumbnailRatio: Float = 1f,
+    fillMaxWidth: Boolean = false,
+    thumbnailHeight: Dp? = null,
+) {
+    val gridHeight = thumbnailHeight ?: currentGridThumbnailHeight()
+    Column(
+        modifier = if (fillMaxWidth) {
+            modifier
+                .padding(horizontal = 6.dp, vertical = 12.dp)
+                .fillMaxWidth()
+        } else {
+            modifier
+                .padding(horizontal = 6.dp, vertical = 12.dp)
+                .width(gridHeight * thumbnailRatio)
+        }
+    ) {
+        BoxWithConstraints(
+            contentAlignment = Alignment.Center,
+            modifier = if (fillMaxWidth) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier.height(gridHeight)
+            }
+                .aspectRatio(thumbnailRatio)
+        ) {
+            thumbnailContent()
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        title()
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            badges()
+
+            subtitle()
+        }
+    }
+}
+
+@Composable
+fun GridItem(
+    modifier: Modifier = Modifier,
+    title: String,
+    subtitle: String,
+    badges: @Composable RowScope.() -> Unit = {},
+    thumbnailContent: @Composable BoxWithConstraintsScope.() -> Unit,
+    thumbnailRatio: Float = 1f,
+    fillMaxWidth: Boolean = false,
+    thumbnailHeight: Dp? = null,
+) = GridItem(
+    modifier = modifier,
+    title = {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth()
+        )
+    },
+    subtitle = {
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = appleSubtitleColor(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    },
+    thumbnailContent = thumbnailContent,
+    thumbnailRatio = thumbnailRatio,
+    fillMaxWidth = fillMaxWidth,
+    thumbnailHeight = thumbnailHeight,
 )
