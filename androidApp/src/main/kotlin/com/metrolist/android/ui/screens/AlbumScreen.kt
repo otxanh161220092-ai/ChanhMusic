@@ -91,6 +91,7 @@ import androidx.compose.ui.util.fastForEachReversed
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
 import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.api.playlistPageForPlayback
 import org.koin.compose.koinInject
 import androidx.compose.runtime.produceState
@@ -240,11 +241,11 @@ fun AlbumScreen(
     val footerArtistId = albumWithSongs?.artists?.firstOrNull()?.id
     val footerArtistName = albumWithSongs?.artists?.firstOrNull()?.name
     val footerVideoTileWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
-    val artistPage by produceState<com.metrolist.innertube.pages.ArtistPage?>(null, footerArtistId, appleStyle) {
+    val artistPage by produceState<com.metrolist.shared.api.ArtistPageResult?>(null, footerArtistId, appleStyle) {
         value = null
         val artistId = footerArtistId ?: return@produceState
         if (!appleStyle) return@produceState
-        value = withContext(Dispatchers.IO) { com.metrolist.innertube.YouTube.artist(artistId).getOrNull() }
+        value = withContext(Dispatchers.IO) { runCatching { GlobalYouTubeRepository.instance.getArtist(artistId) }.getOrNull() }
     }
 
     AppleCollectionContainer(thumbnailUrl = albumWithSongs?.album?.thumbnailUrl, enabled = appleStyle) {
@@ -648,11 +649,11 @@ fun AlbumScreen(
                 }
             }
             if (appleStyle && albumWithSongs != null) {
-                val pageItems = artistPage?.sections?.flatMap { it.items }.orEmpty()
-                val videos = pageItems.filterIsInstance<com.metrolist.innertube.models.SongItem>()
+                val pageItems = artistPage?.sections?.values?.flatten().orEmpty()
+                val videos = pageItems.filterIsInstance<com.metrolist.shared.model.SongItem>()
                     .filter { it.musicVideoType != null }
                     .distinctBy { it.id }
-                val moreAlbums = pageItems.filterIsInstance<com.metrolist.innertube.models.AlbumItem>()
+                val moreAlbums = pageItems.filterIsInstance<com.metrolist.shared.model.AlbumItem>()
                     .filter { it.id != albumWithSongs.album.id }
                     .distinctBy { it.id }
                 if (videos.isNotEmpty()) {
