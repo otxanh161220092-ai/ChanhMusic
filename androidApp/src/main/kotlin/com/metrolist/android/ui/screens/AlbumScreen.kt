@@ -8,14 +8,13 @@ package com.metrolist.android.ui.screens
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
-import com.metrolist.music.ui.component.appleSubtitleColor
-import com.metrolist.music.models.toMediaMetadata
+import com.metrolist.android.ui.component.appleSubtitleColor
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
-import com.metrolist.music.ui.component.GradientTopAppBar
+import com.metrolist.android.ui.component.GradientTopAppBar
 
-import com.metrolist.music.ui.component.smoothCornerShape
+import com.metrolist.android.ui.component.smoothCornerShape
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -93,44 +92,25 @@ import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
 import com.metrolist.shared.db.MusicDatabase
 import org.koin.compose.koinInject
-import com.metrolist.music.bcmix.canvas.CanvasArtwork
-import com.metrolist.music.topPicks.AppleAlbumCanvas
-import com.metrolist.music.topPicks.AppleAlbumDetails
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.metrolist.music.LocalDownloadUtil
-import com.metrolist.music.LocalListenTogetherManager
-import com.metrolist.music.LocalPlayerAwareWindowInsets
-import com.metrolist.music.LocalPlayerConnection
-import com.metrolist.music.R
-import com.metrolist.music.constants.HideExplicitKey
-import com.metrolist.music.constants.HideVideoSongsKey
-import com.metrolist.music.db.entities.Album
-import com.metrolist.music.playback.queues.LocalAlbumRadio
-import com.metrolist.music.ui.component.AppleCollectionContainer
-import com.metrolist.music.ui.component.appleCollectionContentPadding
-import com.metrolist.music.ui.component.appleTopBarColors
-import com.metrolist.music.ui.component.AppleCollectionHeader
-import com.metrolist.music.ui.component.ClickableArtistText
-import com.metrolist.music.ui.component.IconButton
-import com.metrolist.music.ui.component.LocalMenuState
-import com.metrolist.music.ui.component.NavigationTitle
-import com.metrolist.music.ui.component.AppleTrackRow
-import com.metrolist.music.utils.makeTimeString
-import com.metrolist.music.extensions.toMediaItem
-import com.metrolist.music.ui.component.AppleTopBarActionButtons
-import com.metrolist.music.ui.component.FloatingBackState
-import com.metrolist.music.ui.component.SongListItem
-import com.metrolist.music.ui.component.YouTubeGridItem
-import com.metrolist.music.ui.menu.AlbumMenu
-import com.metrolist.music.ui.menu.SelectionSongMenu
-import com.metrolist.music.ui.menu.SongMenu
-import com.metrolist.music.ui.menu.YouTubeAlbumMenu
-import com.metrolist.music.ui.utils.backToMain
-import com.metrolist.music.ui.utils.resize
-import com.metrolist.music.utils.makeTimeString
-import com.metrolist.music.utils.rememberPreference
+import com.metrolist.android.LocalListenTogetherManager
+import com.metrolist.android.playback.LocalPlayerConnection
+import com.metrolist.android.R
+import com.metrolist.android.ui.component.AppleCollectionContainer
+import com.metrolist.android.ui.component.appleCollectionContentPadding
+import com.metrolist.android.ui.component.appleTopBarColors
+import com.metrolist.android.ui.component.AppleCollectionHeader
+import com.metrolist.android.ui.component.IconButton
+import com.metrolist.android.ui.component.LocalMenuState
+import com.metrolist.android.ui.component.NavigationTitle
+import com.metrolist.android.ui.component.AppleTrackRow
+import com.metrolist.android.utils.makeTimeString
+import com.metrolist.android.ui.component.AppleTopBarActionButtons
+import com.metrolist.android.ui.component.FloatingBackState
+import com.metrolist.android.ui.utils.resize
+import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.viewmodels.AlbumViewModel
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -165,8 +145,8 @@ fun AlbumScreen(
     val albumWithSongs by database.albumWithSongs(albumId).collectAsStateWithLifecycle(initialValue = null)
     val playlistId = albumWithSongs?.album?.playlistId
     val otherVersions = albumPage?.otherVersions.orEmpty()
-    val hideExplicit by rememberPreference(key = HideExplicitKey, defaultValue = false)
-    val hideVideoSongs by rememberPreference(key = HideVideoSongsKey, defaultValue = false)
+    val hideExplicit = false  // TODO wire to v14 setting
+    val hideVideoSongs = false  // TODO wire to v14 setting
 
     val filteredSongs =
         remember(albumWithSongs, hideExplicit, hideVideoSongs) {
@@ -205,7 +185,7 @@ fun AlbumScreen(
         }
     }
 
-    val downloadUtil = null  // TODO: v14 download state (CacheDao.isAlbumDownloaded)
+    val downloadUtil = null  // TODO v14 download state (CacheDao.isAlbumDownloaded)
     var downloadState by remember {
         mutableIntStateOf(Download.STATE_STOPPED)
     }
