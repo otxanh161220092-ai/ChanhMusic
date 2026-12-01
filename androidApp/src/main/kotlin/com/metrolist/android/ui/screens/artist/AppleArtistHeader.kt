@@ -231,7 +231,7 @@ fun AppleArtistHeader(
             LatestCard(
                 label = latestAlbumDetails?.releaseDate ?: latestAlbum.year?.toString(),
                 title = latestAlbum.title,
-                explicit = latestAlbum.isExplicit || latestAlbumDetails?.isExplicit == true,
+                explicit = latestAlbum.isExplicit || latestAlbumDetails?.explicit == true,
                 subtitle = latestAlbumDetails?.trackCount?.let { "$it songs" },
                 thumbnail = latestAlbum.thumbnail,
                 onColor = onColor,
