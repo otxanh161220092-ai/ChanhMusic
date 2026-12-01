@@ -22,3 +22,19 @@ fun MusicDatabase.albumWithSongs(albumId: String): Flow<AlbumWithSongs?> =
     combine(dao().album(albumId), dao().albumSongs(albumId)) { stored, songs ->
         stored?.let { AlbumWithSongs(it.album, it.artists, songs) }
     }
+
+/**
+ * Converts a stored song to the SongItem the player queue takes. Duration is stored in
+ * seconds and SongItem.duration is milliseconds, so it is multiplied by 1000.
+ */
+fun Song.toPlaybackSongItem(): com.metrolist.shared.model.SongItem =
+    com.metrolist.shared.model.SongItem(
+        id = song.id,
+        title = song.title,
+        thumbnail = song.thumbnailUrl,
+        artists = artists.map { com.metrolist.shared.model.ArtistTiny(id = it.id, name = it.name, thumbnail = it.thumbnailUrl) },
+        album = song.albumId?.let { com.metrolist.shared.model.AlbumTiny(id = it, name = song.albumName.orEmpty()) },
+        duration = if (song.duration >= 0) song.duration * 1000L else null,
+        isExplicit = song.explicit,
+        year = song.year,
+    )

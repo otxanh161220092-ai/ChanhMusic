@@ -91,6 +91,7 @@ import androidx.compose.ui.util.fastForEachReversed
 import androidx.media3.exoplayer.offline.Download
 import coil3.compose.AsyncImage
 import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.api.playlistPageForPlayback
 import org.koin.compose.koinInject
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
@@ -276,20 +277,18 @@ fun AlbumScreen(
                         description = albumDetails?.description,
                         onPlay = {
                             if (!isListenTogetherGuest) {
-                                playerConnection.service.getAutomix(playlistId)
-                                playerConnection.playQueue(LocalAlbumRadio(albumWithSongs))
+                                playerConnection.playQueue(albumWithSongs.songs.map { it.toPlaybackSongItem() }, 0, albumWithSongs.album.title, finite = true, playlistPage = albumPage?.playlistPageForPlayback(false))
                             }
                         },
                         onDownload = {
                             albumWithSongs.songs.forEach { downloadUtil.download(it) }
                         },
                         onShuffle = {
-                            albumWithSongs.album.playlistId?.let { playerConnection.service.getAutomix(it) }
                             playerConnection.playQueue(
-                                com.metrolist.music.playback.queues.ListQueue(
-                                    title = albumWithSongs.album.title,
-                                    items = albumWithSongs.songs.shuffled().map { it.toMediaItem() },
-                                ),
+                                albumWithSongs.songs.shuffled().map { it.toPlaybackSongItem() },
+                                0,
+                                albumWithSongs.album.title,
+                                finite = true,
                             )
                         },
                         onMore = {
@@ -452,9 +451,8 @@ fun AlbumScreen(
                         Surface(
                             onClick = {
                                 if (!isListenTogetherGuest) {
-                                    playerConnection.service.getAutomix(playlistId)
                                     playerConnection.playQueue(
-                                        LocalAlbumRadio(albumWithSongs),
+                                        albumWithSongs.songs.map { it.toPlaybackSongItem() }, 0, albumWithSongs.album.title, finite = true, playlistPage = albumPage?.playlistPageForPlayback(false),
                                     )
                                 }
                             },
@@ -533,9 +531,8 @@ fun AlbumScreen(
                                             if (song.id == mediaMetadata?.id) {
                                                 playerConnection.togglePlayPause()
                                             } else {
-                                                playerConnection.service.getAutomix(playlistId)
                                                 playerConnection.playQueue(
-                                                    LocalAlbumRadio(albumWithSongs, startIndex = index),
+                                                    albumWithSongs.songs.map { it.toPlaybackSongItem() }, index, albumWithSongs.album.title, finite = true, playlistPage = albumPage?.playlistPageForPlayback(false),
                                                 )
                                             }
                                         }
@@ -679,12 +676,7 @@ fun AlbumScreen(
                                         modifier = Modifier
                                             .width(footerVideoTileWidth)
                                             .clickable {
-                                                playerConnection.playQueue(
-                                                    com.metrolist.music.playback.queues.YouTubeQueue(
-                                                        com.metrolist.innertube.models.WatchEndpoint(videoId = video.id),
-                                                        video.toMediaMetadata(),
-                                                    ),
-                                                )
+                                                playerConnection.playQueue(listOf(video), 0, null)
                                             },
                                     ) {
                                         AsyncImage(
