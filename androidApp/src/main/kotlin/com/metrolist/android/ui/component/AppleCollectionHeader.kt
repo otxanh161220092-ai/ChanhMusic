@@ -176,6 +176,8 @@ fun rememberAppleCollectionBrush(artworkUrl: String?): Brush {
 @Composable
 fun AppleCollectionContainer(
     thumbnailUrl: String?,
+    /** Apple's motion artwork for the album, played in place of the still cover when found. */
+    motion: com.metrolist.android.bcmix.canvas.CanvasArtwork? = null,
     enabled: Boolean,
     /** Records only the artwork background (never the top bar), so top buttons can sample it. */
     backdrop: com.kyant.backdrop.backdrops.LayerBackdrop? = null,
@@ -308,6 +310,14 @@ fun AppleCollectionHeader(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
             )
+            motion?.let { clip ->
+                com.metrolist.android.bcmix.canvas.CanvasArtworkPlayer(
+                    canvas = clip,
+                    isPlaying = true,
+                    modifier = Modifier.matchParentSize(),
+                    contentMode = com.metrolist.android.bcmix.canvas.CanvasContentMode.CROP,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
