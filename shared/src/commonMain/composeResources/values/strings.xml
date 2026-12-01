@@ -5533,4 +5533,8 @@
     <string name="error_playing">Playback error</string>
     <string name="shuffle_home">Shuffle</string>
     <string name="play_all">Play all</string>
+    <string name="about_artist">About artist</string>
+    <string name="link_copied">Link copied</string>
+    <string name="queue_all_songs">All songs</string>
+    <string name="sort_by_play_time">Play time</string>
 </resources>
