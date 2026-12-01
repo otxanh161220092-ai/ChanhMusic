@@ -5531,5 +5531,6 @@
     <string name="ai_setup_key_limits">Review key limits</string>
     <string name="and">and</string>
     <string name="error_playing">Playback error</string>
+    <string name="shuffle_home">Shuffle</string>
     <string name="play_all">Play all</string>
 </resources>
