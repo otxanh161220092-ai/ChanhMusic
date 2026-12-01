@@ -97,6 +97,7 @@ import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.android.bcmix.canvas.CanvasArtwork
 import com.metrolist.android.topPicks.AppleAlbumCanvas
 import com.metrolist.android.topPicks.toPlayerClip
+import com.metrolist.android.topPicks.AppleAlbumDetails
 import com.metrolist.android.playback.SongDownloadManager
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.shared.api.playlistPageForPlayback
@@ -230,7 +231,7 @@ fun AlbumScreen(
     val footerArtistId = albumWithSongs?.artists?.firstOrNull()?.id
     val footerArtistName = albumWithSongs?.artists?.firstOrNull()?.name
     val footerVideoTileWidth = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
-    val artistPage by produceState<com.metrolist.shared.api.ArtistPageResult?>(null, footerArtistId, appleStyle) {
+    val artistPage by produceState<com.metrolist.shared.model.ArtistPageResult?>(null, footerArtistId, appleStyle) {
         value = null
         val artistId = footerArtistId ?: return@produceState
         if (!appleStyle) return@produceState

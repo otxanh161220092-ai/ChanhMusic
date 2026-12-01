@@ -84,7 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.zIndex
-import androidx.media3.common.MediaItem
+import com.metrolist.shared.ui.navigation.LocalNavigator
+import com.metrolist.shared.ui.navigation.Screen
+import com.metrolist.shared.constants.currentGridThumbnailHeight
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.Download.STATE_COMPLETED
 import androidx.media3.exoplayer.offline.Download.STATE_DOWNLOADING
@@ -195,7 +197,7 @@ private fun ArtistLinksText(
     maxLines: Int,
     overflow: TextOverflow,
 ) {
-    val navController: androidx.navigation.NavController? = null  // TODO v14 navigation via callbacks
+    val navigator = LocalNavigator.current
     val andString = stringResource(R.string.and)
     val artistNameAliases = Settings.shared.artistNameAliases
     val annotatedString = remember(artists, andString, color, artistNameAliases) {
@@ -207,7 +209,7 @@ private fun ArtistLinksText(
                             tag = artist.id,
                             styles = TextLinkStyles(SpanStyle(color = color)),
                         ) {
-                            navController.navigate("artist/${artist.id}")
+                            navigator.navigate(Screen.Artist(artist.id))
                         },
                     ) {
                         append(ArtistNameAliases.resolve(artistNameAliases, artist.id, artist.name))
@@ -252,9 +254,7 @@ fun SongListItem(
             Icon.Library()
         }
         if (showDownloadIcon) {
-            val download by flowOf<Download?>(null).collectAsState(null)
-                .collectAsStateWithLifecycle(initialValue = null)
-            Icon.Download(download?.state)
+            SongDownloadBadge(item.id)
         }
     },
     isSelected: Boolean = false,
@@ -301,7 +301,7 @@ fun SongListItem(
                  ItemThumbnail(
                      thumbnailUrl =
                          song.song.thumbnailUrl?.let { thumbnailUrl ->
-                             if (song.isDownloaded) thumbnailUrl else thumbnailUrl.resize(200, 200)
+                             if (false) thumbnailUrl else thumbnailUrl.resize(200, 200)
                          },
                      albumIndex = albumIndex,
                      isSelected = isSelected,
@@ -320,7 +320,7 @@ fun SongListItem(
 
     if (isSwipeable && swipeEnabled) {
         SwipeToSongBox(
-            mediaItem = song.toMediaItem(),
+            song = song.toPlaybackSongItem(),
             modifier = Modifier.fillMaxWidth()
         ) {
             content()
@@ -352,11 +352,10 @@ fun YouTubeGridItem(
         ) {
             Icon.Favorite()
         }
-        if (item.explicit) Icon.Explicit()
+        if (item is SongItem && item.explicit) Icon.Explicit()
         // if (item is SongItem && song?.song?.inLibrary != null) Icon.Library()
         if (item is SongItem) {
-            val download by flowOf<Download?>(null).collectAsStateWithLifecycle(null)
-            Icon.Download(download?.state)
+            SongDownloadBadge(item.id)
         }
     },
     thumbnailRatio: Float = if (item is SongItem) 16f / 9 else 1f,
@@ -387,9 +386,9 @@ fun YouTubeGridItem(
              is SongItem -> joinByBullet(item.artists.joinToArtistString(artistSeparator) { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, makeTimeString(item.duration?.times(1000L)))
              is AlbumItem -> joinByBullet(item.artists?.joinToArtistString(artistSeparator) { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, item.year?.toString())
             is ArtistItem -> null
-            is PlaylistItem -> joinByBullet(item.author?.let { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, item.songCountText)
-            is PodcastItem -> joinByBullet(item.author?.let { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, item.episodeCountText)
-            is EpisodeItem -> joinByBullet(item.author?.let { ArtistNameAliases.resolve(artistNameAliases, it.id, it.name) }, makeTimeString(item.duration?.times(1000L)))
+            is PlaylistItem -> joinByBullet(item.author, item.songCount)
+            is PodcastItem -> joinByBullet(item.author, item.episodeCount)
+            else -> null
         }
         if (subtitle != null) {
             Text(
@@ -739,7 +738,7 @@ fun BoxScope.AlbumPlayButton(
 @Composable
 fun SwipeToSongBox(
     modifier: Modifier = Modifier,
-    mediaItem: MediaItem,
+    song: SongItem,
     content: @Composable BoxScope.() -> Unit
 ) {
     val ctx = LocalContext.current
@@ -762,13 +761,13 @@ fun SwipeToSongBox(
                 onDragStopped = {
                     when {
                         offset.floatValue >= threshold -> {
-                            player?.playNext(listOf(mediaItem))
+                            player?.playNext(song)
                             Toast.makeText(ctx, R.string.play_next, Toast.LENGTH_SHORT).show()
                             reset(offset, scope)
                         }
 
                         offset.floatValue <= -threshold -> {
-                            player?.addToQueue(listOf(mediaItem))
+                            player?.addToQueue(song, false)
                             Toast.makeText(ctx, R.string.add_to_queue, Toast.LENGTH_SHORT).show()
                             reset(offset, scope)
                         }
@@ -1196,3 +1195,10 @@ fun GridItem(
     fillMaxWidth = fillMaxWidth,
     thumbnailHeight = thumbnailHeight,
 )
+
+@Composable
+private fun SongDownloadBadge(songId: String) {
+    val database = koinInject<MusicDatabase>()
+    val downloaded by remember(songId) { database.dao().isSongDownloaded(songId) }.collectAsState(initial = false)
+    Icon.Download(if (downloaded) Download.STATE_COMPLETED else null)
+}

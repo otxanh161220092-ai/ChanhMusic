@@ -269,6 +269,7 @@ fun BoxScope.AppleCollectionBackdrop(thumbnailUrl: String?) {
  */
 @Composable
 fun AppleCollectionHeader(
+    motion: com.metrolist.android.bcmix.canvas.CanvasArtwork? = null,
     title: String,
     thumbnailUrl: String?,
     artistText: String?,
