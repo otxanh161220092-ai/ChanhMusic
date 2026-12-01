@@ -67,7 +67,7 @@ import coil3.compose.AsyncImage
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
-import com.metrolist.shared.model.ArtistSection
+import com.metrolist.shared.model.YTItem
 import com.metrolist.android.R
 import com.metrolist.android.ui.component.LocalAppleCollectionTextColor
 import com.metrolist.android.ui.component.LocalAppleHeroColor
@@ -231,7 +231,7 @@ fun AppleArtistHeader(
             LatestCard(
                 label = latestAlbumDetails?.releaseDate ?: latestAlbum.year?.toString(),
                 title = latestAlbum.title,
-                explicit = latestAlbum.explicit || latestAlbumDetails?.explicit == true,
+                explicit = latestAlbum.isExplicit || latestAlbumDetails?.isExplicit == true,
                 subtitle = latestAlbumDetails?.trackCount?.let { "$it songs" },
                 thumbnail = latestAlbum.thumbnail,
                 onColor = onColor,
@@ -244,7 +244,7 @@ fun AppleArtistHeader(
             LatestCard(
                 label = "Video mới nhất",
                 title = latestVideo.title,
-                explicit = latestVideo.explicit,
+                explicit = latestVideo.isExplicit,
                 subtitle = null,
                 thumbnail = latestVideo.thumbnail,
                 onColor = onColor,
@@ -404,11 +404,11 @@ private fun LatestCard(
 }
 
 /** Channel pages have no albums: their sections are relabelled as popular videos and playlists. */
-fun channelSectionTitle(section: ArtistSection): String =
-    when (section.items.firstOrNull()) {
+fun channelSectionTitle(title: String, items: List<YTItem>): String =
+    when (items.firstOrNull()) {
         is PlaylistItem -> "Playlist"
         is SongItem -> "Video phổ biến"
-        else -> section.title
+        else -> title
     }
 
 fun channelLogoFor(artistId: String?, name: String?): Int? {
