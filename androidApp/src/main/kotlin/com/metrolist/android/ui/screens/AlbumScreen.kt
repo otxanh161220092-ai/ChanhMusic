@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import com.metrolist.android.ui.component.appleSubtitleColor
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.clickable
 import com.metrolist.android.ui.component.GradientTopAppBar
 
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -131,7 +129,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateBottomPadding
 import com.metrolist.android.ui.screens.toAlbumItem
 import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.ui.component.AppleTopBarActionButtons
@@ -483,14 +480,7 @@ fun AlbumScreen(
                         Surface(
                             onClick = {
                                 menuState.show {
-                                    AlbumMenu(
-                                        originalAlbum =
-                                            Album(
-                                                albumWithSongs.album,
-                                                albumWithSongs.artists,
-                                            ),
-                                        onDismiss = menuState::dismiss,
-                                    )
+                                    AlbumMenu(album = albumWithSongs.toAlbumItem(), onDismiss = menuState::dismiss)
                                 }
                             },
                             shape = CircleShape,
