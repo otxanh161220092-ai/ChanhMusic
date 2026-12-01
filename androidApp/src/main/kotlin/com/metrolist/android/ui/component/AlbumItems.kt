@@ -1099,3 +1099,10 @@ fun ListItem(
     isActive = isActive
 )
 
+
+}
+
+private data class ArtistLink(
+    val id: String?,
+    val name: String,
+)
