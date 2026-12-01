@@ -248,7 +248,6 @@ fun ArtistScreen(
     aboutImageUrl: String? = artist?.banner ?: artist?.thumbnail,
     onAboutClick: (() -> Unit)? = null,
     headerVideoLayer: (@Composable (Modifier) -> Unit)? = null,
-    headerContent: (@Composable (ArtistItem?) -> Unit)? = null,
     onAppBarVisibleChange: (Boolean) -> Unit = {},
     overlay: @Composable () -> Unit = {},
 ) {
@@ -429,6 +428,7 @@ private fun ArtistScreenContent(
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
     headerWindowInsets: WindowInsets = WindowInsets.statusBars,
+    headerContent: (@Composable (ArtistItem?) -> Unit)? = null,
     isSubscribed: Boolean = false,
     subscribeSuccessCount: Int = 0,
     showSubscribe: Boolean = false,
