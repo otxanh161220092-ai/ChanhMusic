@@ -93,11 +93,20 @@ import coil3.compose.AsyncImage
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.AlbumLikeState
+import com.metrolist.shared.listentogether.ListenTogetherRoomRole
+import com.metrolist.android.bcmix.canvas.CanvasArtwork
+import com.metrolist.android.topPicks.AppleAlbumCanvas
+import com.metrolist.android.topPicks.toPlayerClip
+import com.metrolist.android.playback.SongDownloadManager
+import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.shared.api.playlistPageForPlayback
 import org.koin.compose.koinInject
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.R
@@ -105,15 +114,12 @@ import com.metrolist.android.ui.component.AppleCollectionContainer
 import com.metrolist.android.ui.component.appleCollectionContentPadding
 import com.metrolist.android.ui.component.appleTopBarColors
 import com.metrolist.android.ui.component.AppleCollectionHeader
-import com.metrolist.android.ui.component.IconButton
 import com.metrolist.android.ui.component.LocalMenuState
 import com.metrolist.android.ui.component.NavigationTitle
 import com.metrolist.android.ui.component.AppleTrackRow
 import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.ui.component.AppleTopBarActionButtons
 import com.metrolist.android.ui.component.FloatingBackState
-import com.metrolist.android.ui.utils.resize
-import com.metrolist.android.utils.makeTimeString
 import com.metrolist.android.viewmodels.AlbumViewModel
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -138,12 +144,14 @@ fun AlbumScreen(
     val coroutineScope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current ?: return
     val listenTogetherManager = LocalListenTogetherManager.current
-    val isListenTogetherGuest = listenTogetherManager?.let { it.isInRoom && !it.isHost } ?: false
+    val listenTogetherInRoom by listenTogetherManager?.isInRoom?.collectAsState() ?: remember { mutableStateOf(false) }
+    val listenTogetherRole by listenTogetherManager?.role?.collectAsState() ?: remember { mutableStateOf(ListenTogetherRoomRole.HOST) }
+    val isListenTogetherGuest = listenTogetherInRoom && listenTogetherRole != ListenTogetherRoomRole.HOST
 
     val scope = rememberCoroutineScope()
 
-    val isPlaying by playerConnection.isEffectivelyPlaying.collectAsStateWithLifecycle()
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+    val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
+    val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle()
 
     val albumWithSongs by database.albumWithSongs(albumId).collectAsStateWithLifecycle(initialValue = null)
     val playlistId = albumWithSongs?.album?.playlistId
@@ -189,30 +197,10 @@ fun AlbumScreen(
         }
     }
 
-    val downloadUtil = null  // TODO v14 download state (CacheDao.isAlbumDownloaded)
-    var downloadState by remember {
-        mutableIntStateOf(Download.STATE_STOPPED)
-    }
-
-    LaunchedEffect(albumWithSongs) {
-        val songs = albumWithSongs?.songs?.map { it.id }
-        if (songs.isNullOrEmpty()) return@LaunchedEffect
-        downloadUtil.downloads.collect { downloads ->
-            downloadState =
-                if (songs.all { downloads[it]?.state == Download.STATE_COMPLETED }) {
-                    Download.STATE_COMPLETED
-                } else if (songs.all {
-                        downloads[it]?.state == Download.STATE_QUEUED ||
-                            downloads[it]?.state == Download.STATE_DOWNLOADING ||
-                            downloads[it]?.state == Download.STATE_COMPLETED
-                    }
-                ) {
-                    Download.STATE_DOWNLOADING
-                } else {
-                    Download.STATE_STOPPED
-                }
-        }
-    }
+    val songDownloadManager: SongDownloadManager = koinInject()
+    val requireDownloadNotifications = rememberDownloadPermissionGate()
+    val albumDownloadedFlow = remember(albumId) { database.dao().isAlbumDownloaded(albumId) }
+    val isAlbumDownloaded by albumDownloadedFlow.collectAsStateWithLifecycle(initialValue = false)
 
     // Apple's album motion artwork, looked up once per album. Its 3:4 rendition
     // fills the same portrait frame the still cover does; null keeps the still.
@@ -284,7 +272,11 @@ fun AlbumScreen(
                             }
                         },
                         onDownload = {
-                            albumWithSongs.songs.forEach { downloadUtil.download(it) }
+                            requireDownloadNotifications {
+                                coroutineScope.launch {
+                                    songDownloadManager.downloadAll(albumWithSongs.songs.map { it.toPlaybackSongItem() })
+                                }
+                            }
                         },
                         onShuffle = {
                             playerConnection.playQueue(
@@ -529,7 +521,7 @@ fun AlbumScreen(
                                         if (inSelectMode) {
                                             onCheckedChange(song.id !in selection)
                                         } else if (!isListenTogetherGuest) {
-                                            if (song.id == mediaMetadata?.id) {
+                                            if (song.id == currentSong?.id) {
                                                 playerConnection.togglePlayPause()
                                             } else {
                                                 playerConnection.playQueue(
@@ -574,7 +566,7 @@ fun AlbumScreen(
                         AppleTrackRow(
                             index = index + 1,
                             song = song,
-                            isActive = song.id == mediaMetadata?.id,
+                            isActive = song.id == currentSong?.id,
                             popular = albumDetails?.popular?.contains(AppleAlbumCanvas.trackKey(song.song.title)) == true,
                             modifier = rowModifier,
                             trailingContent = {
@@ -594,7 +586,7 @@ fun AlbumScreen(
                         SongListItem(
                             song = song,
                             albumIndex = index + 1,
-                            isActive = song.id == mediaMetadata?.id,
+                            isActive = song.id == currentSong?.id,
                             isPlaying = isPlaying,
                             showInLibraryIcon = true,
                             trailingContent = { rowTrailing() },
@@ -762,7 +754,7 @@ fun AlbumScreen(
                         ) { item ->
                             YouTubeGridItem(
                                 item = item,
-                                isActive = mediaMetadata?.album?.id == item.id,
+                                isActive = currentSong?.album?.id == item.id,
                                 isPlaying = isPlaying,
                                 coroutineScope = scope,
                                 modifier =
