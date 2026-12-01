@@ -33,25 +33,15 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Write signing keystore from secret
-        env:
-          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE }}
-        run: |
-          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
-            echo "$DEBUG_KEYSTORE_B64" | base64 -d > automix-release.keystore
-            echo "Using the persistent keystore that the main builds already use"
-          fi
-
       - name: Restore signing keystore
         id: keystore_cache
-        if: hashFiles('automix-release.keystore') == ''
         uses: actions/cache/restore@v4
         with:
           path: automix-release.keystore
           key: automix-release-keystore-v1
 
       - name: Create signing keystore if missing
-        if: hashFiles('automix-release.keystore') == '' && steps.keystore_cache.outputs.cache-hit != 'true'
+        if: steps.keystore_cache.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -v \
             -keystore automix-release.keystore \
@@ -64,7 +54,7 @@ jobs:
             -dname "CN=Metrolist Automix,O=Personal,C=VN"
 
       - name: Save signing keystore
-        if: hashFiles('automix-release.keystore') == '' && steps.keystore_cache.outputs.cache-hit != 'true'
+        if: steps.keystore_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: automix-release.keystore
@@ -76,9 +66,9 @@ jobs:
         env:
           METROLIST_APPLICATION_ID: com.metrolist.music.automix.v14
           KEYSTORE_PATH: ${{ github.workspace }}/automix-release.keystore
-          KEYSTORE_PASSWORD: android
-          KEY_ALIAS: androiddebugkey
-          KEY_PASSWORD: android
+          KEYSTORE_PASSWORD: automixpass
+          KEY_ALIAS: automix
+          KEY_PASSWORD: automixpass
 
       - name: Report build errors
         if: failure()
