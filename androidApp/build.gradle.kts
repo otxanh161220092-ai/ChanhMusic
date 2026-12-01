@@ -461,6 +461,7 @@ dependencies {
     implementation(libs.media3.ui)
 
     implementation(libs.coil)
+    implementation(libs.palette)
     implementation(libs.coil.network.okhttp)
 
     implementation(libs.room.runtime)
