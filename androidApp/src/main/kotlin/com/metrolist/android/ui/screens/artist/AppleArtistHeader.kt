@@ -69,6 +69,8 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
 import com.metrolist.android.R
+import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.artist_latest_release
 import com.metrolist.android.ui.component.LocalAppleCollectionTextColor
 import com.metrolist.android.ui.component.LocalAppleHeroColor
 import com.metrolist.android.ui.component.appleSubtitleColor
