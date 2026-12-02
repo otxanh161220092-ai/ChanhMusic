@@ -489,6 +489,8 @@ private fun ArtistScreenContent(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
+                        // A custom header paints its own backdrop; no flat page colour over it.
+                        if (headerContent != null) return@drawBehind
                         // Items below the header gap are transparent, so paint the page behind them.
                         val coverTop =
                             if (headerContent != null) {
