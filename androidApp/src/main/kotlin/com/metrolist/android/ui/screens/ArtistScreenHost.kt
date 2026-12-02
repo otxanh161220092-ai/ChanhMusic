@@ -27,7 +27,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.SwipeGestureHandler
+import com.metrolist.android.topPicks.AppleAlbumCanvas
+import com.metrolist.android.topPicks.AppleAlbumDetails
 import com.metrolist.android.ui.screens.artist.AppleArtistArtRepository
+import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.state.AlbumLikeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
+import org.koin.compose.koinInject
 import com.metrolist.android.ui.screens.artist.AppleArtistHeader
 import com.metrolist.android.ui.components.AnimatedCoverVideo
 import com.metrolist.android.ui.components.handleItemClick
@@ -116,6 +126,19 @@ fun ArtistScreenHost(
         }
 
     val initialArtist = remember(artistId) { CollectionPreviews.artist(artistId) ?: ArtistItem(artistId, "", null) }
+    val database: MusicDatabase = koinInject()
+    val latestRelease =
+        remember(sections) {
+            sections.values.flatten().filterIsInstance<AlbumItem>().maxByOrNull { it.year?.toIntOrNull() ?: Int.MIN_VALUE }
+        }
+    val latestReleaseFlow = remember(latestRelease?.id) { latestRelease?.id?.let { database.dao().album(it) } ?: flowOf(null) }
+    val latestReleaseInLibrary by latestReleaseFlow.collectAsState(initial = null)
+    val latestReleaseDetails by produceState<AppleAlbumDetails?>(null, latestRelease?.id) {
+        value = null
+        val album = latestRelease ?: return@produceState
+        val name = album.artists?.firstOrNull()?.name ?: displayArtist?.title.orEmpty()
+        value = withContext(Dispatchers.IO) { AppleAlbumCanvas.albumDetails(album.title, name) }
+    }
     var appleArt by remember(artistId) { mutableStateOf(AppleArtistArtRepository.cached(artistId)) }
     val appleTitles =
         remember(sections) {
@@ -298,14 +321,16 @@ fun ArtistScreenHost(
         aboutImageUrl = uiState.lastFmPhotoUrl ?: info?.thumbnail ?: info?.banner,
         onAboutClick = { info?.let { onNavigateToAboutArtist(it) } },
         headerContent = { artist ->
-            val albums = sections.values.flatten().filterIsInstance<AlbumItem>()
-            val latest = albums.maxByOrNull { it.year?.toIntOrNull() ?: Int.MIN_VALUE }
             AppleArtistHeader(
                 name = artist?.title ?: "",
                 thumbnailUrl = artist?.thumbnail,
                 description = artist?.description?.takeIf(String::isNotBlank) ?: uiState.lastFmBio,
                 isSubscribed = viewModel.shared.subscription.isSubscribed,
-                latestAlbum = latest,
+                latestAlbum = latestRelease,
+                latestAlbumDetails = latestReleaseDetails,
+                latestAlbumSaved = latestReleaseInLibrary?.album?.bookmarkedAt != null,
+                onToggleLatestAlbumSave =
+                    latestRelease?.let { album -> { AlbumLikeState.toggleAlbumLike(album, emptyList()) {} } },
                 latestVideo = null,
                 logoRes = null,
                 appleArt = appleArt,
@@ -315,7 +340,7 @@ fun ArtistScreenHost(
                         Toast.makeText(context, subscriptionError, Toast.LENGTH_SHORT).show()
                     }
                 },
-                onLatestAlbumClick = { album -> onNavigateToAlbum(album.id, albums, null) },
+                onLatestAlbumClick = { album -> onNavigateToAlbum(album.id, sections.values.flatten().filterIsInstance<AlbumItem>(), null) },
                 onLatestVideoClick = { song -> playerConnection?.playQueue(listOf(song), startIndex = 0, finite = true) },
                 onInfoClick = { info?.let { onNavigateToAboutArtist(it) } },
             )
