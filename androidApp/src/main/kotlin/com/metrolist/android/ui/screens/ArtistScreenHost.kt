@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
@@ -129,6 +130,28 @@ fun ArtistScreenHost(
 
     val initialArtist = remember(artistId) { CollectionPreviews.artist(artistId) ?: ArtistItem(artistId, "", null) }
     val database: MusicDatabase = koinInject()
+    // Fixed colour scheme for the Apple artist page: the app palette, Material You and the
+    // now-playing artwork colour never reach it, so only the artist artwork sets its colours.
+    val artistScheme =
+        remember {
+            darkColorScheme(
+                primary = Color.White,
+                onPrimary = Color.Black,
+                secondary = Color.White,
+                onSecondary = Color.Black,
+                background = Color(0xFF121212),
+                onBackground = Color.White,
+                surface = Color(0xFF121212),
+                onSurface = Color.White,
+                surfaceVariant = Color(0xFF2B2B2B),
+                onSurfaceVariant = Color(0xFFB3B3B3),
+                surfaceContainerLowest = Color(0xFF0E0E0E),
+                surfaceContainerLow = Color(0xFF181818),
+                surfaceContainer = Color(0xFF1E1E1E),
+                surfaceContainerHigh = Color(0xFF262626),
+                surfaceContainerHighest = Color(0xFF2E2E2E),
+            )
+        }
     val latestRelease =
         remember(sections) {
             sections.values.flatten().filterIsInstance<AlbumItem>().maxByOrNull { it.year?.toIntOrNull() ?: Int.MIN_VALUE }
@@ -224,6 +247,7 @@ fun ArtistScreenHost(
         }
     }
 
+    MaterialTheme(colorScheme = artistScheme) {
     AppleCollectionContainer(
         thumbnailUrl = displayArtist?.thumbnail,
         pageColor = Color(0xFF121212),
@@ -464,5 +488,6 @@ fun ArtistScreenHost(
             }
         },
     )
+    }
     }
 }
