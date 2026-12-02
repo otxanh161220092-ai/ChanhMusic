@@ -90,8 +90,8 @@ val LocalAppleHeroColor = compositionLocalOf<Color?> { null }
 
 /** Black over bright artwork, white over dark, so text and icons stay readable on the backdrop. */
 @Composable
-fun rememberAppleTextColor(thumbnailUrl: String?): Color {
-    val pageIsDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+fun rememberAppleTextColor(thumbnailUrl: String?, pageColorOverride: Color? = null): Color {
+    val pageIsDark = (pageColorOverride ?: MaterialTheme.colorScheme.background).luminance() < 0.5f
     if (pageIsDark) return Color.White
     // Light pages: the background color pushed 80% toward black.
     return lerp(rememberAppleHeroColor(thumbnailUrl), Color.Black, 0.8f)
@@ -104,7 +104,7 @@ fun appleSubtitleColor(): Color {
     if (text == Color.Unspecified) return MaterialTheme.colorScheme.secondary
     // Small text takes the background color: pushed 90% toward white on dark pages, 80% toward black on light ones.
     LocalAppleHeroColor.current?.let { hero ->
-        val pageIsDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val pageIsDark = (pageColorOverride ?: MaterialTheme.colorScheme.background).luminance() < 0.5f
         return if (pageIsDark) lerp(hero, Color.White, 0.9f) else lerp(hero, Color.Black, 0.8f)
     }
     // Black on light backdrop, warm ivory on dark, sampled from the real pixels behind the list.
@@ -141,10 +141,10 @@ fun appleCollectionContentPadding(base: PaddingValues, enabled: Boolean): Paddin
 /** Page background for Apple style collections: artwork color fading into the page background. */
 /** Hero (page background) color for an Apple collection, derived from its artwork. */
 @Composable
-fun rememberAppleHeroColor(artworkUrl: String?): Color {
+fun rememberAppleHeroColor(artworkUrl: String?, pageColorOverride: Color? = null): Color {
     val artColor by rememberArtworkColor(artworkUrl?.resize(100, 100))
     val dominant = false  // was CollectionDominantBackgroundKey (default false); wire to settings later
-    val pageColor = MaterialTheme.colorScheme.background
+    val pageColor = pageColorOverride ?: MaterialTheme.colorScheme.background
     // Dark pages pull the cover colour toward black and light pages toward white, so it sits comfortably.
     val pageIsDark = pageColor.luminance() < 0.5f
     return when {
@@ -156,9 +156,9 @@ fun rememberAppleHeroColor(artworkUrl: String?): Color {
 }
 
 @Composable
-fun rememberAppleCollectionBrush(artworkUrl: String?): Brush {
-    val heroColor = rememberAppleHeroColor(artworkUrl)
-    val pageColor = MaterialTheme.colorScheme.background
+fun rememberAppleCollectionBrush(artworkUrl: String?, pageColorOverride: Color? = null): Brush {
+    val heroColor = rememberAppleHeroColor(artworkUrl, pageColorOverride)
+    val pageColor = pageColorOverride ?: MaterialTheme.colorScheme.background
     return remember(heroColor, pageColor) {
         Brush.verticalGradient(
             0f to heroColor,
@@ -176,6 +176,8 @@ fun rememberAppleCollectionBrush(artworkUrl: String?): Brush {
 @Composable
 fun AppleCollectionContainer(
     thumbnailUrl: String?,
+    /** Fixed page colour (e.g. artist pages), so the app theme never changes the background. */
+    pageColor: Color? = null,
     /** Apple's motion artwork for the album, played in place of the still cover when found. */
     motion: com.metrolist.android.bcmix.canvas.CanvasArtwork? = null,
     enabled: Boolean,
@@ -183,12 +185,12 @@ fun AppleCollectionContainer(
     backdrop: com.kyant.backdrop.backdrops.LayerBackdrop? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val brush = rememberAppleCollectionBrush(thumbnailUrl)
+    val brush = rememberAppleCollectionBrush(thumbnailUrl, pageColor)
     Box(modifier = Modifier.fillMaxSize().then(if (enabled) Modifier.appleCollectionBackground(brush) else Modifier)) {
         if (enabled) {
-            val textColor = rememberAppleTextColor(thumbnailUrl)
+            val textColor = rememberAppleTextColor(thumbnailUrl, pageColor)
             val backdropIsLight = remember { mutableStateOf(false) }
-            val heroColor = rememberAppleHeroColor(thumbnailUrl)
+            val heroColor = rememberAppleHeroColor(thumbnailUrl, pageColor)
             CompositionLocalProvider(
                 LocalAppleHeroColor provides heroColor,
                 LocalAppleCollectionTextColor provides textColor,

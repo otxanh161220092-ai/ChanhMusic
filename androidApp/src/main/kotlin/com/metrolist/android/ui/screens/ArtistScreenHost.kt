@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -223,7 +224,11 @@ fun ArtistScreenHost(
         }
     }
 
-    AppleCollectionContainer(thumbnailUrl = displayArtist?.thumbnail, enabled = true) {
+    AppleCollectionContainer(
+        thumbnailUrl = displayArtist?.thumbnail,
+        pageColor = Color(0xFF121212),
+        enabled = true,
+    ) {
     ArtistScreen(
         listState = listState,
         onItemsVisible = viewModel.shared::loadItemMetadata,
