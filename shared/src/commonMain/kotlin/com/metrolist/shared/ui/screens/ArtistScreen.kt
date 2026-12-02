@@ -470,7 +470,7 @@ private fun ArtistScreenContent(
         val surface = MaterialTheme.colorScheme.surface
         val headerTop = contentPadding.calculateTopPadding()
         // The picture stays put while the list scrolls; the page content slides up over it.
-        ArtistHeaderImage(
+        if (headerContent == null) ArtistHeaderImage(
             imageUrl = if (squareHeader) artist.thumbnail ?: artist.banner else artist.banner ?: artist.thumbnail,
             square = squareHeader,
             headerVideoLayer = headerVideoLayer,
@@ -491,7 +491,9 @@ private fun ArtistScreenContent(
                     .drawBehind {
                         // Items below the header gap are transparent, so paint the page behind them.
                         val coverTop =
-                            if (listState.firstVisibleItemIndex == 0) {
+                            if (headerContent != null) {
+                                0f
+                            } else if (listState.firstVisibleItemIndex == 0) {
                                 (headerTop + headerImageHeight).toPx() - listState.firstVisibleItemScrollOffset
                             } else {
                                 0f
