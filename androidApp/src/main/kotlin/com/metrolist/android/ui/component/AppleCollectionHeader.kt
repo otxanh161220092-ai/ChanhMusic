@@ -142,7 +142,9 @@ fun appleCollectionContentPadding(base: PaddingValues, enabled: Boolean): Paddin
 /** Hero (page background) color for an Apple collection, derived from its artwork. */
 @Composable
 fun rememberAppleHeroColor(artworkUrl: String?, pageColorOverride: Color? = null): Color {
-    val artColor by rememberArtworkColor(artworkUrl?.resize(100, 100))
+    val artColor by if (pageColorOverride != null) rememberArtistArtColor(artworkUrl?.resize(100, 100)) else rememberArtworkColor(artworkUrl?.resize(100, 100))
+    // Fixed-page collections (artist) take the artwork colour itself, never the theme.
+    if (pageColorOverride != null) return artColor ?: Color(0xFF2B2B2B)
     val dominant = false  // was CollectionDominantBackgroundKey (default false); wire to settings later
     val pageColor = pageColorOverride ?: MaterialTheme.colorScheme.background
     // Dark pages pull the cover colour toward black and light pages toward white, so it sits comfortably.
@@ -178,6 +180,8 @@ fun AppleCollectionContainer(
     thumbnailUrl: String?,
     /** Fixed page colour (e.g. artist pages), so the app theme never changes the background. */
     pageColor: Color? = null,
+    /** Whether the blurred artwork photo is drawn over the colour gradient. */
+    showArtwork: Boolean = true,
     /** Apple's motion artwork for the album, played in place of the still cover when found. */
     motion: com.metrolist.android.bcmix.canvas.CanvasArtwork? = null,
     enabled: Boolean,
@@ -199,7 +203,7 @@ fun AppleCollectionContainer(
             ) {
                 if (backdrop != null) {
                     Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) { AppleCollectionBackdrop(thumbnailUrl) }
-                } else {
+                } else if (showArtwork) {
                     AppleCollectionBackdrop(thumbnailUrl)
                 }
                 content()

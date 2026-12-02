@@ -227,6 +227,7 @@ fun ArtistScreenHost(
     AppleCollectionContainer(
         thumbnailUrl = displayArtist?.thumbnail,
         pageColor = Color(0xFF121212),
+        showArtwork = false,
         enabled = true,
     ) {
     ArtistScreen(
