@@ -29,6 +29,7 @@ import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.SwipeGestureHandler
 import com.metrolist.android.topPicks.AppleAlbumCanvas
 import com.metrolist.android.topPicks.AppleAlbumDetails
+import com.metrolist.android.ui.component.AppleCollectionContainer
 import com.metrolist.android.ui.screens.artist.AppleArtistArtRepository
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.state.AlbumLikeState
@@ -222,6 +223,7 @@ fun ArtistScreenHost(
         }
     }
 
+    AppleCollectionContainer(thumbnailUrl = displayArtist?.thumbnail, enabled = true) {
     ArtistScreen(
         listState = listState,
         onItemsVisible = viewModel.shared::loadItemMetadata,
@@ -455,5 +457,5 @@ fun ArtistScreenHost(
                 )
             }
         },
-    )
+    }
 }

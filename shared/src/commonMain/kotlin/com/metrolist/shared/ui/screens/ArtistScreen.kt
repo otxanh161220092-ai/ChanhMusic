@@ -446,7 +446,7 @@ private fun ArtistScreenContent(
     val videoSections = remember(page) { page.videoSections }
     val librarySection = remember(page) { page.librarySection }
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        modifier = if (headerContent != null) modifier.fillMaxSize() else modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.TopCenter,
     ) {
         val isWide = maxWidth >= 960.dp
