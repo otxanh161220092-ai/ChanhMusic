@@ -230,7 +230,7 @@ fun AppleArtistHeader(
         val cardModifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
         if (latestAlbum != null) {
             LatestCard(
-                label = org.jetbrains.compose.resources.stringResource(com.metrolist.shared.generated.resources.artist_latest_release),
+                label = org.jetbrains.compose.resources.stringResource(artist_latest_release),
                 title = latestAlbum.title,
                 explicit = latestAlbum.isExplicit || latestAlbumDetails?.explicit == true,
                 subtitle = listOfNotNull(latestAlbum.year?.toString(), latestAlbumDetails?.trackCount?.let { "$it songs" }).joinToString(" • ").ifEmpty { null },
