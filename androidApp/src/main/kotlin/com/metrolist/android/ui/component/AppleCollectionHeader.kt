@@ -104,7 +104,7 @@ fun appleSubtitleColor(): Color {
     if (text == Color.Unspecified) return MaterialTheme.colorScheme.secondary
     // Small text takes the background color: pushed 90% toward white on dark pages, 80% toward black on light ones.
     LocalAppleHeroColor.current?.let { hero ->
-        val pageIsDark = (pageColorOverride ?: MaterialTheme.colorScheme.background).luminance() < 0.5f
+        val pageIsDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         return if (pageIsDark) lerp(hero, Color.White, 0.9f) else lerp(hero, Color.Black, 0.8f)
     }
     // Black on light backdrop, warm ivory on dark, sampled from the real pixels behind the list.
