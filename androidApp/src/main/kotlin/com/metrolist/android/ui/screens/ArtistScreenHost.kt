@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.ui.component.SwipeGestureHandler
+import com.metrolist.android.ui.screens.artist.AppleArtistArtRepository
 import com.metrolist.android.ui.screens.artist.AppleArtistHeader
 import com.metrolist.android.ui.components.AnimatedCoverVideo
 import com.metrolist.android.ui.components.handleItemClick
@@ -98,6 +99,23 @@ fun ArtistScreenHost(
     val sections = uiState.sections
     val sectionBrowseIds = uiState.sectionBrowseIds
     var selectedMenuSong by remember { mutableStateOf<SongItem?>(null) }
+    var appleArt by remember(artistId) { mutableStateOf(AppleArtistArtRepository.cached(artistId)) }
+    val appleTitles =
+        remember(sections) {
+            sections.values.flatten().mapNotNull { item ->
+                when (item) {
+                    is AlbumItem -> item.title
+                    is SongItem -> item.title
+                    else -> null
+                }
+            }
+        }
+    LaunchedEffect(artistId, displayArtist?.title, appleTitles) {
+        val name = displayArtist?.title
+        if (name != null && appleTitles.isNotEmpty()) {
+            appleArt = AppleArtistArtRepository.artFor(artistId, name, appleTitles) ?: appleArt
+        }
+    }
     var selectedMenuAlbum by remember { mutableStateOf<AlbumItem?>(null) }
     var selectedMenuPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
     var selectedMenuArtist by remember { mutableStateOf<ArtistItem?>(null) }
@@ -188,7 +206,7 @@ fun ArtistScreenHost(
         artistId = artistId,
         currentSongId = currentSong?.id,
         isPlaying = isPlaying,
-        sections = sections,
+        sections = sections.filterKeys { it != "latest_release" },
         songContainer = { song, content ->
             SwipeGestureHandler(
                 onSwipeLeft = { playerConnection?.addToQueue(song) },
@@ -281,15 +299,16 @@ fun ArtistScreenHost(
         onAboutClick = { info?.let { onNavigateToAboutArtist(it) } },
         headerContent = { artist ->
             val albums = sections.values.flatten().filterIsInstance<AlbumItem>()
+            val latest = albums.maxByOrNull { it.year?.toIntOrNull() ?: Int.MIN_VALUE }
             AppleArtistHeader(
                 name = artist?.title ?: "",
                 thumbnailUrl = artist?.thumbnail,
                 description = artist?.description?.takeIf(String::isNotBlank) ?: uiState.lastFmBio,
                 isSubscribed = viewModel.shared.subscription.isSubscribed,
-                latestAlbum = albums.firstOrNull(),
+                latestAlbum = latest,
                 latestVideo = null,
                 logoRes = null,
-                appleArt = null,
+                appleArt = appleArt,
                 onPlay = { playArtistSongs(false) },
                 onToggleSubscribe = {
                     viewModel.shared.toggleSubscription {
