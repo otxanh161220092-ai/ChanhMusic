@@ -99,23 +99,6 @@ fun ArtistScreenHost(
     val sections = uiState.sections
     val sectionBrowseIds = uiState.sectionBrowseIds
     var selectedMenuSong by remember { mutableStateOf<SongItem?>(null) }
-    var appleArt by remember(artistId) { mutableStateOf(AppleArtistArtRepository.cached(artistId)) }
-    val appleTitles =
-        remember(sections) {
-            sections.values.flatten().mapNotNull { item ->
-                when (item) {
-                    is AlbumItem -> item.title
-                    is SongItem -> item.title
-                    else -> null
-                }
-            }
-        }
-    LaunchedEffect(artistId, displayArtist?.title, appleTitles) {
-        val name = displayArtist?.title
-        if (name != null && appleTitles.isNotEmpty()) {
-            appleArt = AppleArtistArtRepository.artFor(artistId, name, appleTitles) ?: appleArt
-        }
-    }
     var selectedMenuAlbum by remember { mutableStateOf<AlbumItem?>(null) }
     var selectedMenuPlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
     var selectedMenuArtist by remember { mutableStateOf<ArtistItem?>(null) }
@@ -133,6 +116,23 @@ fun ArtistScreenHost(
         }
 
     val initialArtist = remember(artistId) { CollectionPreviews.artist(artistId) ?: ArtistItem(artistId, "", null) }
+    var appleArt by remember(artistId) { mutableStateOf(AppleArtistArtRepository.cached(artistId)) }
+    val appleTitles =
+        remember(sections) {
+            sections.values.flatten().mapNotNull { item ->
+                when (item) {
+                    is AlbumItem -> item.title
+                    is SongItem -> item.title
+                    else -> null
+                }
+            }
+        }
+    LaunchedEffect(artistId, displayArtist?.title, appleTitles) {
+        val name = displayArtist?.title
+        if (name != null && appleTitles.isNotEmpty()) {
+            appleArt = AppleArtistArtRepository.artFor(artistId, name, appleTitles) ?: appleArt
+        }
+    }
     val menuArtist = displayArtist ?: initialArtist
 
     LaunchedEffect(
