@@ -457,5 +457,6 @@ fun ArtistScreenHost(
                 )
             }
         },
+    )
     }
 }
