@@ -64,30 +64,6 @@ object SignatureApi {
     private fun String.folded(): String =
         Normalizer.normalize(lowercase(Locale.ROOT), Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
 
-    /** Cached signature for [artist], or null if not looked up yet. */
-    fun cachedSignature(artist: String): ArtistSignature? {
-        val base = baseUrl() ?: return null
-        val k = "$base\n${artist.folded()}"
-        return synchronized(signatureCache) { signatureCache[k] }?.takeIf { it.fresh() }?.value
-    }
-
-    suspend fun signatureFor(artist: String): ArtistSignature? {
-        val base = baseUrl() ?: return null
-        val name = artist.folded()
-        if (name.isEmpty()) return null
-        val k = "$base\n$name"
-        synchronized(signatureCache) { signatureCache[k] }?.takeIf { it.fresh() }?.let { return it.value }
-        val value =
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val url = "$base/v1/signatures?artist=${URLEncoder.encode(artist, "UTF-8")}"
-                    get(url)?.let { parseSignature(it) }
-                }.onFailure { Log.d(TAG, "signature lookup failed: $it") }.getOrNull()
-            }
-        synchronized(signatureCache) { signatureCache[k] = Entry(value) }
-        return value
-    }
-
     fun cachedLogo(album: String, artist: String): AlbumLogo? {
         val base = baseUrl() ?: return null
         val k = "$base\n${album.folded()}\n${artist.folded()}"
@@ -133,7 +109,6 @@ object SignatureApi {
         }
     }
 
-    /** Best signature by licence, format, verification, then panoramic shape (as in the reference app). */
     internal fun parseSignature(body: String): ArtistSignature? {
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
         if (!root.has("signatures") && root.has("matches")) return null

@@ -166,14 +166,6 @@ fun ArtistScreenHost(
         val name = album.artists?.firstOrNull()?.name ?: displayArtist?.title.orEmpty()
         value = withContext(Dispatchers.IO) { AppleAlbumCanvas.albumDetails(album.title, name) }
     }
-    var artistSignature by remember(artistId) { mutableStateOf<com.metrolist.android.signature.ArtistSignature?>(null) }
-    LaunchedEffect(artistId, displayArtist?.title) {
-        val name = displayArtist?.title
-        if (name != null) {
-            artistSignature = com.metrolist.android.signature.SignatureApi.cachedSignature(name)
-                ?: com.metrolist.android.signature.SignatureApi.signatureFor(name)
-        }
-    }
     var appleArt by remember(artistId) { mutableStateOf(AppleArtistArtRepository.cached(artistId)) }
     val appleTitles =
         remember(sections) {
@@ -387,7 +379,6 @@ fun ArtistScreenHost(
                 onLatestAlbumClick = { album -> onNavigateToAlbum(album.id, sections.values.flatten().filterIsInstance<AlbumItem>(), null) },
                 onLatestVideoClick = { song -> playerConnection?.playQueue(listOf(song), startIndex = 0, finite = true) },
                 onInfoClick = { info?.let { onNavigateToAboutArtist(it) } },
-                signature = artistSignature,
             )
         },
         headerVideoLayer =
