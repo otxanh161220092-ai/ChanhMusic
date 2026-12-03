@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import com.metrolist.android.R
 import com.metrolist.shared.db.entities.Song
+import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.icons.BcStarIcons
 
 /**
@@ -55,7 +56,7 @@ fun AppleTrackRow(
             // A liked song shows BitChord's filled star here, over the popular dot.
             Box(modifier = Modifier.width(12.dp), contentAlignment = Alignment.Center) {
                 when {
-                    song.song.liked -> Icon(
+                    SongLikeState.isLiked(song.id) -> Icon(
                         imageVector = BcStarIcons.StarFilled,
                         contentDescription = null,
                         tint = Color.White,
