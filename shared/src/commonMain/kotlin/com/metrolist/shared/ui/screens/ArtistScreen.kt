@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.screens
 
+import com.metrolist.shared.ui.components.fadingTopBarBackground
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -644,7 +645,7 @@ private fun ArtistScreenContent(
                 modifier =
                     Modifier
                         .onGloballyPositioned { appBarBottom.floatValue = it.boundsInWindow().bottom }
-                        .drawBehind { drawRect(surface, alpha = progress) },
+                        .fadingTopBarBackground(progress),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 windowInsets = headerWindowInsets,
             )

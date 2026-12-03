@@ -6,6 +6,11 @@
 package com.metrolist.shared.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.MaterialTheme
@@ -65,4 +70,32 @@ fun GradientTopAppBar(
         // Deliberately not collapsing: the fade stays full height while the page scrolls.
         scrollBehavior = null,
     )
+}
+
+/**
+ * Fading page-colour backdrop for bars that cannot be swapped for [GradientTopAppBar] (large,
+ * collapsing ones). The fade has a fixed height, so it never shortens while the page scrolls.
+ */
+@Composable
+fun Modifier.fadingTopBarBackground(progress: Float = 1f): Modifier {
+    val background = MaterialTheme.colorScheme.background
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val fadeHeight = statusTop + with(density) { 88.dp.toPx() }
+    return this.drawBehind {
+        drawRect(
+            brush =
+                Brush.verticalGradient(
+                    0f to background,
+                    0.45f to background.copy(alpha = 0.95f),
+                    0.7f to background.copy(alpha = 0.7f),
+                    0.85f to background.copy(alpha = 0.35f),
+                    1f to background.copy(alpha = 0f),
+                    startY = 0f,
+                    endY = fadeHeight,
+                ),
+            size = Size(size.width, fadeHeight),
+            alpha = progress,
+        )
+    }
 }

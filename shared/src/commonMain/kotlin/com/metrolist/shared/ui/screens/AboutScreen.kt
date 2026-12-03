@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.screens
 
+import com.metrolist.shared.ui.components.fadingTopBarBackground
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -164,6 +165,7 @@ fun AboutScreen(
         topBar = {
             if (onNavigateBack != null) {
                 LargeFlexibleTopAppBar(
+modifier = Modifier.fadingTopBarBackground(),
                     title = { Text(text.title) },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack, shapes = IconButtonDefaults.shapes()) {
@@ -173,11 +175,7 @@ fun AboutScreen(
                             )
                         }
                     },
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = colorScheme.surface,
-                            scrolledContainerColor = colorScheme.surfaceContainerHigh,
-                        ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                     scrollBehavior = scrollBehavior,
                 )
             }

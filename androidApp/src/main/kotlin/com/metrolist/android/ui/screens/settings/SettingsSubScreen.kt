@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import com.metrolist.shared.ui.components.fadingTopBarBackground
 import com.metrolist.android.ui.component.GradientTopAppBar
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -111,6 +112,7 @@ fun SettingsSubScreen(
                 )
             } else {
                 LargeFlexibleTopAppBar(
+modifier = Modifier.fadingTopBarBackground(),
                     title = {
                         Text(
                             text = title,
@@ -123,11 +125,7 @@ fun SettingsSubScreen(
                         }
                     },
                     actions = actions,
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                     scrollBehavior = scrollBehavior,
                 )
             }

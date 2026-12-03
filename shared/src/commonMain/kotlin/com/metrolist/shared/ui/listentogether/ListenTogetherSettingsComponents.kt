@@ -2,6 +2,8 @@
 
 package com.metrolist.shared.ui.listentogether
 
+import androidx.compose.ui.graphics.Color
+import com.metrolist.shared.ui.components.fadingTopBarBackground
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -65,6 +67,7 @@ fun SettingsSubScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeFlexibleTopAppBar(
+modifier = Modifier.fadingTopBarBackground(),
                 title = { Text(title) },
                 navigationIcon = {
                     if (onNavigateBack != null) {
@@ -76,11 +79,7 @@ fun SettingsSubScreen(
                         }
                     }
                 },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                 scrollBehavior = scrollBehavior,
             )
         },

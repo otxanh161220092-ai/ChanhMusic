@@ -11,6 +11,7 @@
 
 package com.metrolist.shared.ui.settings
 
+import com.metrolist.shared.ui.components.fadingTopBarBackground
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -368,6 +369,7 @@ private fun CompactSettingsHome(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
+modifier = Modifier.fadingTopBarBackground(),
                 title = {
                     when {
                         host.title != null -> {
@@ -405,11 +407,7 @@ private fun CompactSettingsHome(
                         }
                     }
                 },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -469,6 +467,7 @@ private fun CompactSettingsDetail(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
+modifier = Modifier.fadingTopBarBackground(),
                 title = { Text(page.title, fontWeight = MaterialTheme.typography.titleLargeEmphasized.fontWeight) },
                 navigationIcon = {
                     IconButton(
@@ -482,11 +481,7 @@ private fun CompactSettingsDetail(
                         Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.back))
                     }
                 },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    ),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
                 scrollBehavior = scrollBehavior,
             )
         },
