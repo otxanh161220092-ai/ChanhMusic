@@ -33,6 +33,7 @@ import com.metrolist.android.ui.component.SwipeGestureHandler
 import com.metrolist.android.topPicks.AppleAlbumCanvas
 import com.metrolist.android.topPicks.AppleAlbumDetails
 import com.metrolist.android.ui.component.AppleCollectionContainer
+import com.metrolist.android.ui.component.appleSubtitleColor
 import com.metrolist.android.ui.screens.artist.AppleArtistArtRepository
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.state.AlbumLikeState
@@ -255,6 +256,8 @@ fun ArtistScreenHost(
         showArtwork = false,
         enabled = true,
     ) {
+    // Secondary text (artist, duration, year) follows the artwork colour, as in the fork.
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(onSurfaceVariant = appleSubtitleColor())) {
     ArtistScreen(
         listState = listState,
         onItemsVisible = viewModel.shared::loadItemMetadata,
@@ -489,6 +492,7 @@ fun ArtistScreenHost(
             }
         },
     )
+    }
     }
     }
 }
