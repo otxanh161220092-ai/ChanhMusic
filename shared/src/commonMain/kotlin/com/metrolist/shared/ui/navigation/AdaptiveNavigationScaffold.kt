@@ -400,7 +400,12 @@ fun <T> AdaptiveNavigationScaffold(
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
                     }
                     if (platformBar) {
-                        Box(Modifier.align(Alignment.BottomCenter)) {
+                        // The platform bar overlays the content, so report its height like the floating bar.
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).onSizeChanged { size ->
+                                onFloatingNavigationOccupiedHeightChanged(with(density) { size.height.toDp() })
+                            },
+                        ) {
                             customBottomBar(selectedKey, onSelect)
                         }
                     }

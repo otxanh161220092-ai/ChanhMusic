@@ -803,6 +803,10 @@ fun MetrolistApp(
         val useFloatingNavBar =
             Settings.shared.floatingNavBar && !useDesktopUi && !usesDirectionalNavigation &&
                 navigationSuiteType.isNavigationBar
+        // The liquid glass bar overlays the content like the floating bar, so it reserves space the same way.
+        val useLiquidNavBar =
+            !useFloatingNavBar && !useDesktopUi && !isAndroidTv && navigationSuiteType.isNavigationBar
+        val navBarOverlaysContent = useFloatingNavBar || useLiquidNavBar
         val isImeVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
         val shouldHideMiniPlayerForIme = isLandscape && isImeVisible
         val shouldShowMiniPlayer = hasMedia
@@ -842,8 +846,8 @@ fun MetrolistApp(
         // Reserve navigation space while system bars return from immersive playback.
         val navigationBarBottomPadding = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues().calculateBottomPadding()
         val density = LocalDensity.current
-        var navigationBarContentInset by remember(navigationSuiteType, useFloatingNavBar) { mutableStateOf(0.dp) }
-        var floatingNavBarHeight by remember(navigationSuiteType, useFloatingNavBar) { mutableStateOf(0.dp) }
+        var navigationBarContentInset by remember(navigationSuiteType, navBarOverlaysContent) { mutableStateOf(0.dp) }
+        var floatingNavBarHeight by remember(navigationSuiteType, navBarOverlaysContent) { mutableStateOf(0.dp) }
         val safeBottomPadding =
             maxOf(
                 navigationBarBottomPadding,
@@ -869,10 +873,10 @@ fun MetrolistApp(
         val navigationBottomInset =
             when {
                 !hasBottomNavigation -> 0.dp
-                useFloatingNavBar -> floatingNavBarHeight
+                navBarOverlaysContent -> floatingNavBarHeight
                 else -> navigationBarContentInset
             }
-        val navigationConsumesSpace = hasBottomNavigation && !useFloatingNavBar
+        val navigationConsumesSpace = hasBottomNavigation && !navBarOverlaysContent
         val miniPlayerHeight =
             if (useDesktopMiniPlayer) {
                 DesktopMiniPlayerHeight
@@ -904,7 +908,7 @@ fun MetrolistApp(
             } else {
                 navigationBarBottomPadding
             }
-        val floatingContentInset = if (useFloatingNavBar && shouldShowNavigationBar) floatingNavBarHeight else 0.dp
+        val floatingContentInset = if (navBarOverlaysContent && shouldShowNavigationBar) floatingNavBarHeight else 0.dp
         val visibleMiniPlayerContentInset =
             (if (shouldRenderMiniPlayer) miniPlayerHeight + miniPlayerBottomSpacing else 0.dp) + floatingContentInset
         val miniPlayerContentInset = {
@@ -1461,7 +1465,7 @@ fun MetrolistApp(
                                     Modifier
                                         .fillMaxSize()
                                         .onSizeChanged { size ->
-                                            if (hasBottomNavigation && !useFloatingNavBar) {
+                                            if (hasBottomNavigation && !navBarOverlaysContent) {
                                                 navigationBarContentInset =
                                                     calculateNavigationContentInset(maxHeight, with(density) { size.height.toDp() })
                                             }
