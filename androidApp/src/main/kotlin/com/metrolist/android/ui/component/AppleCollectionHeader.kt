@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -291,6 +293,8 @@ fun AppleCollectionHeader(
     detailsText: String? = null,
     /** Shows the lossless mark next to [detailsText]. */
     lossless: Boolean = false,
+    /** Album title logo from the signature API; drawn in place of the title text when present. */
+    albumLogo: com.metrolist.android.signature.AlbumLogo? = null,
 ) {
     val fill = Color.White.copy(alpha = 0.18f)
     Column(
@@ -329,16 +333,26 @@ fun AppleCollectionHeader(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 24.dp),
-        )
+        if (albumLogo != null) {
+            AsyncImage(
+                model = albumLogo.imageUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier.padding(horizontal = 24.dp).requiredWidth(280.dp).heightIn(max = 110.dp),
+            )
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
 
         if (!artistText.isNullOrBlank()) {
             Text(

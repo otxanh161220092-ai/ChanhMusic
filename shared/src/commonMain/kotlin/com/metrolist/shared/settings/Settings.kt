@@ -275,6 +275,9 @@ class Settings(
         }
 
     var artistNameAliasesJson by preference(ArtistNameAliasesJsonKey, "{}")
+    var signatureApiEnabled by preference("signature_api_enabled", false)
+    var signatureApiUrl by preference("signature_api_url", "")
+    var signatureApiKey by preference("signature_api_key", "")
     val artistNameAliases: Map<String, String> by derivedStateOf { ArtistNameAliases.deserialize(artistNameAliasesJson) }
 
     var tokenLoginWarningDismissed by preference(TokenLoginWarningDismissedKey, false)
