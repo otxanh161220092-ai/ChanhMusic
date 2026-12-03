@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.screens
 
+import com.metrolist.shared.ui.components.GradientTopAppBar
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -205,7 +206,7 @@ fun PodcastContent(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(
+            GradientTopAppBar(
                 title = {
                     Text(
                         page?.podcast?.title ?: stringResource(Res.string.podcast),
@@ -220,11 +221,7 @@ fun PodcastContent(
                         }
                     }
                 },
-                colors =
-                    TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface,
-                    ),
+                
             )
         },
     ) { scaffoldPadding ->

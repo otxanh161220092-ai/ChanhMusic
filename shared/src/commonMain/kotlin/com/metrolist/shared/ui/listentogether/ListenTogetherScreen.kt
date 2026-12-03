@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.listentogether
 
+import com.metrolist.shared.ui.components.GradientTopAppBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1845,11 +1846,11 @@ private fun ListenTogetherScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             if (onNavigateBack != null || title.isNotBlank() || actions != null) {
-                TopAppBar(
+                GradientTopAppBar(
                     title = { Text(title, fontWeight = FontWeight.SemiBold) },
                     navigationIcon = navigationIcon,
                     actions = actions ?: {},
-                    colors = colors,
+                    
                     scrollBehavior = scrollBehavior,
                 )
             }

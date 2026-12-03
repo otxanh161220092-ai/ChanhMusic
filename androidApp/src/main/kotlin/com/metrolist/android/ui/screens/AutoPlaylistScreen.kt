@@ -10,6 +10,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.ui.component.GradientTopAppBar
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -628,7 +629,7 @@ fun AutoPlaylistScreen(
             if (selection.active) {
                 selectionBar()
             } else {
-                TopAppBar(
+                GradientTopAppBar(
                     title = {},
                     navigationIcon = {
                         IconButton(
@@ -695,7 +696,7 @@ fun AutoPlaylistScreen(
                             }
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    
                 )
             }
         },

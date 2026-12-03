@@ -7,6 +7,7 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import com.metrolist.android.ui.component.GradientTopAppBar
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -98,7 +99,7 @@ fun SettingsSubScreen(
             if (LocalSettingsPageHasTopBar.current) {
                 Row(content = actions)
             } else if (compactTopBar) {
-                TopAppBar(
+                GradientTopAppBar(
                     title = {},
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack, shapes = IconButtonDefaults.shapes()) {
@@ -106,10 +107,7 @@ fun SettingsSubScreen(
                         }
                     },
                     actions = actions,
-                    colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
+                    
                 )
             } else {
                 LargeFlexibleTopAppBar(

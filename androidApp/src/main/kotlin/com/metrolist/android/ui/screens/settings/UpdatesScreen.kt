@@ -2,6 +2,7 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import com.metrolist.android.ui.component.GradientTopAppBar
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -496,7 +497,7 @@ fun UpdateDetailsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             if (!LocalSettingsPageHasTopBar.current) {
-                TopAppBar(
+                GradientTopAppBar(
                     title = {},
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack, shapes = IconButtonDefaults.shapes()) {
@@ -506,7 +507,7 @@ fun UpdateDetailsScreen(
                             )
                         }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    
                 )
             }
         },

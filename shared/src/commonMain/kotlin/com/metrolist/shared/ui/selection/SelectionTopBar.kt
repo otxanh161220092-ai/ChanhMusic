@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.selection
 
+import com.metrolist.shared.ui.components.GradientTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,7 +50,7 @@ fun SelectionTopBar(
     val selectedLabel = pluralStringResource(Res.plurals.n_selected, count, count)
     val selectAllChecked = allSelected && count > 0
     val selectAllLabel = stringResource(if (selectAllChecked) Res.string.deselect_all else Res.string.select_all)
-    TopAppBar(
+    GradientTopAppBar(
         modifier = modifier,
         title = {
             Text(
@@ -87,11 +88,6 @@ fun SelectionTopBar(
                 Icon(MetrolistIcons.Default.MoreVert, contentDescription = stringResource(Res.string.menu))
             }
         },
-        colors =
-            TopAppBarDefaults.topAppBarColors(
-                // Same colour as the screen background so the bar blends in instead of standing out.
-                containerColor = MaterialTheme.colorScheme.surface,
-                scrolledContainerColor = MaterialTheme.colorScheme.surface,
-            ),
+        
     )
 }

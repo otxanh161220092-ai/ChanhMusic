@@ -64,6 +64,7 @@ fun GradientTopAppBar(
         expandedHeight = expandedHeight,
         windowInsets = windowInsets,
         colors = resolvedColors,
-        scrollBehavior = scrollBehavior,
+        // Deliberately not collapsing: the fade stays full height while the page scrolls.
+        scrollBehavior = null,
     )
 }

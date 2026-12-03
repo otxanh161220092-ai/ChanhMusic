@@ -5,6 +5,7 @@
 
 package com.metrolist.android.ui.screens
 
+import com.metrolist.android.ui.component.GradientTopAppBar
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -569,7 +570,7 @@ fun PlaylistScreen(
             if (selection.active) {
                 selectionBar()
             } else {
-                TopAppBar(
+                GradientTopAppBar(
                     title = {
                         if (isTopBarCollapsed) {
                             Text(
@@ -600,11 +601,17 @@ fun PlaylistScreen(
                             Icon(MetrolistIcons.Default.MoreVert, contentDescription = stringResource(Res.string.more))
                         }
                     },
+                    
+// Over the cover art the bar stays transparent; once collapsed it fades like every other bar.
                     colors =
-                        TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (isTopBarCollapsed) MaterialTheme.colorScheme.surface else Color.Transparent,
-                            scrolledContainerColor = if (isTopBarCollapsed) MaterialTheme.colorScheme.surface else Color.Transparent,
-                        ),
+                        if (isTopBarCollapsed) {
+                            null
+                        } else {
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                scrolledContainerColor = Color.Transparent,
+                            )
+                        },
                     scrollBehavior = scrollBehavior,
                 )
             }

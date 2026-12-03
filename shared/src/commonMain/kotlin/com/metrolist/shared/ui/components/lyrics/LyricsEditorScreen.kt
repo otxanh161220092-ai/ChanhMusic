@@ -2,6 +2,7 @@
 
 package com.metrolist.shared.ui.components.lyrics
 
+import com.metrolist.shared.ui.components.GradientTopAppBar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -225,7 +226,7 @@ fun LyricsEditorScreen(
                     }
                 },
             topBar = {
-                TopAppBar(
+                GradientTopAppBar(
                     title = {
                         Text(
                             stringResource(Res.string.lyrics_editor_title, songTitle),
