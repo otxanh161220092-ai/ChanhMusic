@@ -98,6 +98,8 @@ fun AppleArtistHeader(
     latestAlbumSaved: Boolean = false,
     onToggleLatestAlbumSave: (() -> Unit)? = null,
     onInfoClick: (() -> Unit)? = null,
+    /** Artist signature from the signature API; shown after the Apple logo, before the name text. */
+    signature: com.metrolist.android.signature.ArtistSignature? = null,
     modifier: Modifier = Modifier,
 ) {
     val onColor = LocalAppleCollectionTextColor.current.takeIf { it != Color.Unspecified } ?: Color.White
@@ -160,6 +162,14 @@ fun AppleArtistHeader(
                         model = appleArt.logoUrl,
                         contentDescription = name,
                         contentScale = ContentScale.Fit,
+                        modifier = Modifier.requiredWidth(260.dp).heightIn(max = 130.dp),
+                    )
+                } else if (signature != null) {
+                    AsyncImage(
+                        model = signature.imageUrl,
+                        contentDescription = name,
+                        contentScale = ContentScale.Fit,
+                        colorFilter = ColorFilter.tint(onColor),
                         modifier = Modifier.requiredWidth(260.dp).heightIn(max = 130.dp),
                     )
                 } else {

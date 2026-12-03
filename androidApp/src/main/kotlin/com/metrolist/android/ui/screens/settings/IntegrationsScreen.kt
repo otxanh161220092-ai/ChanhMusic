@@ -5,6 +5,14 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,42 +66,52 @@ fun IntegrationsScreen(
         }
     }
 
-    SharedIntegrationsScreen(
-        host =
-            SharedIntegrationsHost(
-                platform = SettingsPlatform.ANDROID,
-                onClose = onNavigateBack,
-                bottomContentPadding = LocalMiniPlayerBottomInset.current,
-                initialPage = initialPage,
-                discordLoginInProgress = discordLoginInProgress,
-                playbackPosition = playerConnection?.currentPosition,
-                currentPositionMs = { playerConnection?.currentPositionMs() ?: 0L },
-                playback =
-                    currentSong?.let { song ->
-                        IntegrationPlaybackState(
-                            song = song,
-                            artworkUrl = song.thumbnail,
-                            artistArtworkUrl = song.artists.firstOrNull()?.thumbnail,
-                            durationMs = duration,
-                            isPlaying = isPlaying,
-                            playbackSpeed = playbackSpeed,
-                        )
+    var showSignatureApi by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        SharedIntegrationsScreen(
+            host =
+                SharedIntegrationsHost(
+                    platform = SettingsPlatform.ANDROID,
+                    onClose = onNavigateBack,
+                    bottomContentPadding = LocalMiniPlayerBottomInset.current,
+                    initialPage = initialPage,
+                    discordLoginInProgress = discordLoginInProgress,
+                    playbackPosition = playerConnection?.currentPosition,
+                    currentPositionMs = { playerConnection?.currentPositionMs() ?: 0L },
+                    playback =
+                        currentSong?.let { song ->
+                            IntegrationPlaybackState(
+                                song = song,
+                                artworkUrl = song.thumbnail,
+                                artistArtworkUrl = song.artists.firstOrNull()?.thumbnail,
+                                durationMs = duration,
+                                isPlaying = isPlaying,
+                                playbackSpeed = playbackSpeed,
+                            )
+                        },
+                    onStartDiscordLogin = { session ->
+                        DiscordLoginFlow.start(session)
+                        runCatching { context.openDiscordUrl(session.authorizeUrl) }
+                            .onFailure {
+                                DiscordLoginFlow.clear()
+                                DiscordRpcManager.setError("discord_error_no_browser")
+                            }
                     },
-                onStartDiscordLogin = { session ->
-                    DiscordLoginFlow.start(session)
-                    runCatching { context.openDiscordUrl(session.authorizeUrl) }
-                        .onFailure {
-                            DiscordLoginFlow.clear()
-                            DiscordRpcManager.setError("discord_error_no_browser")
-                        }
-                },
-                deviceConnect = rememberDeviceConnectSettingsHost(),
-                onOpenListenTogether = onNavigateToListenTogether,
-                onOpenUrl = { url -> runCatching { context.openDiscordUrl(url) } },
-                onCopyText = { label, text -> context.copyToClipboard(label, text, copiedMessage) },
-                onMessage = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
-            ),
-    )
+                    deviceConnect = rememberDeviceConnectSettingsHost(),
+                    onOpenListenTogether = onNavigateToListenTogether,
+                    onOpenUrl = { url -> runCatching { context.openDiscordUrl(url) } },
+                    onCopyText = { label, text -> context.copyToClipboard(label, text, copiedMessage) },
+                    onMessage = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() },
+                ),
+        )
+        FloatingActionButton(
+            onClick = { showSignatureApi = true },
+            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+        ) { Text("Chữ ký") }
+        if (showSignatureApi) {
+            SignatureApiSettingsDialog(onDismiss = { showSignatureApi = false })
+        }
+    }
 }
 
 private fun Context.copyToClipboard(

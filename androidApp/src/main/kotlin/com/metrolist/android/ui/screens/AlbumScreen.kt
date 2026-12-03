@@ -167,6 +167,15 @@ fun AlbumScreen(
     val currentSong by playerConnection.currentSong.collectAsStateWithLifecycle()
 
     val albumWithSongs by database.albumWithSongs(albumId).collectAsStateWithLifecycle(initialValue = null)
+    var albumLogo by remember(albumId) { mutableStateOf<com.metrolist.android.signature.AlbumLogo?>(null) }
+    val logoAlbumTitle = albumWithSongs?.album?.title
+    val logoArtist = albumWithSongs?.artists?.firstOrNull()?.name
+    LaunchedEffect(logoAlbumTitle, logoArtist) {
+        if (logoAlbumTitle != null && logoArtist != null) {
+            albumLogo = com.metrolist.android.signature.SignatureApi.cachedLogo(logoAlbumTitle, logoArtist)
+                ?: com.metrolist.android.signature.SignatureApi.logoFor(logoAlbumTitle, logoArtist)
+        }
+    }
     val playlistId = albumWithSongs?.album?.playlistId
     val albumPage by viewModel.albumPage
     val otherVersions = albumPage?.otherVersions.orEmpty()
@@ -269,6 +278,7 @@ fun AlbumScreen(
                 run {
                     AppleCollectionHeader(
                         title = albumWithSongs.album.title,
+                        albumLogo = albumLogo,
                         thumbnailUrl = albumWithSongs.album.thumbnailUrl,
                         motion = albumMotion,
                         artistText = albumWithSongs.artists.joinToString(", ") { it.name },
