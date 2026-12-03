@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 fun GradientTopAppBar(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    subtitle: (@Composable () -> Unit)? = null,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     expandedHeight: Dp = TopAppBarDefaults.TopAppBarExpandedHeight,
@@ -56,6 +57,7 @@ fun GradientTopAppBar(
     }
     TopAppBar(
         title = title,
+        subtitle = subtitle,
         modifier = resolvedModifier,
         navigationIcon = navigationIcon,
         actions = actions,

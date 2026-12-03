@@ -187,6 +187,7 @@ import com.metrolist.android.ui.component.TopBarIconButton
 import com.metrolist.android.ui.component.floatingBarCircle
 import com.metrolist.android.ui.components.AccountMenu
 import com.metrolist.android.ui.components.DesktopCaptionBar
+import com.metrolist.android.ui.component.GradientTopAppBar
 import com.metrolist.android.ui.components.DesktopMiniPlayerHeight
 import com.metrolist.android.ui.components.MiniPlayer
 import com.metrolist.android.ui.components.calculateMiniPlayerInsets
@@ -1601,7 +1602,7 @@ fun MetrolistApp(
                                                         actions = topBarActions,
                                                     )
                                                 } else {
-                                                    TopAppBar(
+                                                    GradientTopAppBar(
                                                         expandedHeight = TabTopBarHeight,
                                                         navigationIcon = {
                                                         },
@@ -1609,24 +1610,6 @@ fun MetrolistApp(
                                                         subtitle = topBarSubtitle,
                                                         actions = topBarActions,
                                                         scrollBehavior = topAppBarScrollBehavior,
-                                                        colors =
-                                                            TopAppBarDefaults.topAppBarColors(
-                                                                containerColor =
-                                                                    if (pureBlack) {
-                                                                        Color.Black
-                                                                    } else {
-                                                                        MaterialTheme.colorScheme.surfaceContainer
-                                                                    },
-                                                                scrolledContainerColor =
-                                                                    if (pureBlack) {
-                                                                        Color.Black
-                                                                    } else {
-                                                                        MaterialTheme.colorScheme.surfaceContainer
-                                                                    },
-                                                                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                                                                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            ),
                                                     )
                                                 }
                                             }
