@@ -21,4 +21,12 @@ actual fun songTitleFontFamily(face: SongTitleFace): FontFamily =
         SongTitleFace.ROUND -> FontFamily(Font(R.font.baloo2_bold, FontWeight.Bold))
         SongTitleFace.FUN -> FontFamily(Font(R.font.borel, FontWeight.Normal))
         SongTitleFace.ELEGANT -> FontFamily(Font(R.font.redrose_bold, FontWeight.Bold))
+        SongTitleFace.SERIF_VI -> FontFamily(Font(R.font.lora_bolditalic, FontWeight.Bold, FontStyle.Italic))
+        SongTitleFace.DISPLAY_VI -> FontFamily(Font(R.font.bigshoulders_bold, FontWeight.Bold))
+        SongTitleFace.GROTESQUE_VI -> FontFamily(Font(R.font.bricolagegrotesque_bold, FontWeight.Bold))
+        SongTitleFace.MONO_BOLD_VI -> FontFamily(Font(R.font.jetbrainsmono_bold, FontWeight.Bold))
+        SongTitleFace.TECH_VI -> FontFamily(Font(R.font.jura_medium, FontWeight.Medium))
+        SongTitleFace.SMOOTH_VI -> FontFamily(Font(R.font.smoochsans_medium, FontWeight.Medium))
+        SongTitleFace.CRIMSON_VI -> FontFamily(Font(R.font.crimsonpro_italic, FontWeight.Normal, FontStyle.Italic))
+        SongTitleFace.WIDE_VI -> FontFamily(Font(R.font.worksans_bolditalic, FontWeight.Bold, FontStyle.Italic))
     }

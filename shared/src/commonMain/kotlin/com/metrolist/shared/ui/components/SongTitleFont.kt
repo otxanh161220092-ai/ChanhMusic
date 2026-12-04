@@ -6,7 +6,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 
 /** Typeface key picked from a song title's vibe. Vietnamese titles only use faces with Vietnamese glyphs. */
-enum class SongTitleFace { SANS_VI, ROMANTIC_VI, CURSIVE_VI, DREAMY_VI, ROUND_VI, MONO_VI, TECH, CAPS, HANDWRITTEN, PLAYFUL, ROUND, FUN, ELEGANT }
+enum class SongTitleFace {
+    SANS_VI, ROMANTIC_VI, CURSIVE_VI, DREAMY_VI, ROUND_VI, MONO_VI,
+    SERIF_VI, DISPLAY_VI, GROTESQUE_VI, MONO_BOLD_VI, TECH_VI, SMOOTH_VI, CRIMSON_VI, WIDE_VI,
+    TECH, CAPS, HANDWRITTEN, PLAYFUL, ROUND, FUN, ELEGANT,
+}
 
 /** Platform font for a title face. Android ships the bundled OFL fonts; other platforms fall back to system fonts. */
 expect fun songTitleFontFamily(face: SongTitleFace): FontFamily
@@ -19,14 +23,7 @@ private fun pickFace(title: String, vietnamese: Boolean): SongTitleFace {
     val lower = title.lowercase()
     val seed = title.sumOf { it.code }
     if (vietnamese) {
-        return listOf(
-            SongTitleFace.SANS_VI,
-            SongTitleFace.ROMANTIC_VI,
-            SongTitleFace.CURSIVE_VI,
-            SongTitleFace.DREAMY_VI,
-            SongTitleFace.ROUND_VI,
-            SongTitleFace.MONO_VI,
-        )[seed % 6]
+        return VIETNAMESE_FACES[seed % VIETNAMESE_FACES.size]
     }
     return when {
         listOf("love", "heart", "kiss", "baby", "sweet", "honey", "darling", "cute").any { lower.contains(it) } -> SongTitleFace.PLAYFUL
@@ -36,17 +33,45 @@ private fun pickFace(title: String, vietnamese: Boolean): SongTitleFace {
         listOf("tech", "cyber", "robot", "digital", "neon", "code", "system").any { lower.contains(it) } -> SongTitleFace.TECH
         title.length >= 3 && title.count { it.isUpperCase() } * 2 >= title.count { it.isLetter() } -> SongTitleFace.CAPS
         listOf("happy", "summer", "fun", "party", "dance", "day").any { lower.contains(it) } -> SongTitleFace.HANDWRITTEN
-        else ->
-            listOf(
-                SongTitleFace.ROUND,
-                SongTitleFace.FUN,
-                SongTitleFace.ELEGANT,
-                SongTitleFace.TECH,
-                SongTitleFace.CAPS,
-                SongTitleFace.PLAYFUL,
-            )[seed % 6]
+        else -> LATIN_FALLBACK_FACES[seed % LATIN_FALLBACK_FACES.size]
     }
 }
+
+private val VIETNAMESE_FACES =
+    listOf(
+        SongTitleFace.SANS_VI,
+        SongTitleFace.ROMANTIC_VI,
+        SongTitleFace.CURSIVE_VI,
+        SongTitleFace.DREAMY_VI,
+        SongTitleFace.ROUND_VI,
+        SongTitleFace.MONO_VI,
+        SongTitleFace.SERIF_VI,
+        SongTitleFace.DISPLAY_VI,
+        SongTitleFace.GROTESQUE_VI,
+        SongTitleFace.MONO_BOLD_VI,
+        SongTitleFace.TECH_VI,
+        SongTitleFace.SMOOTH_VI,
+        SongTitleFace.CRIMSON_VI,
+        SongTitleFace.WIDE_VI,
+    )
+
+private val LATIN_FALLBACK_FACES =
+    listOf(
+        SongTitleFace.ROUND,
+        SongTitleFace.FUN,
+        SongTitleFace.ELEGANT,
+        SongTitleFace.TECH,
+        SongTitleFace.CAPS,
+        SongTitleFace.PLAYFUL,
+        SongTitleFace.SERIF_VI,
+        SongTitleFace.DISPLAY_VI,
+        SongTitleFace.GROTESQUE_VI,
+        SongTitleFace.MONO_BOLD_VI,
+        SongTitleFace.TECH_VI,
+        SongTitleFace.SMOOTH_VI,
+        SongTitleFace.CRIMSON_VI,
+        SongTitleFace.WIDE_VI,
+    )
 
 /**
  * Style for a song title: the face follows the title's vibe, and the size shrinks for long titles
