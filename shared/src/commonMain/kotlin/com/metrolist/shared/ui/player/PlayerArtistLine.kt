@@ -175,12 +175,12 @@ fun PlayerArtistLine(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (artists.isNullOrEmpty()) {
-                            PlayerGlyphText(if (artists == null) fallbackText else "", style = style, color = color, maxLines = 1, softWrap = false)
+                            Text(if (artists == null) fallbackText else "", style = style, color = color, maxLines = 1, softWrap = false)
                         } else {
                             artists.forEachIndexed { index, artist ->
-                                if (index > 0) PlayerGlyphText(", ", style = style, color = color, maxLines = 1, softWrap = false)
+                                if (index > 0) Text(", ", style = style, color = color, maxLines = 1, softWrap = false)
                                 val id = artist.id
-                                PlayerGlyphText(
+                                Text(
                                     text = artist.displayName,
                                     style = style,
                                     color = color,
