@@ -412,7 +412,37 @@ class MediaSessionPlayer(
             ) {
                 listeners.forEach { it.onSurfaceSizeChanged(width, height) }
             }
+
+            // Without a seek discontinuity Media3 keeps publishing the pre-seek position to the system media controls.
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) return
+                val old = sessionPositionInfo(oldPosition.positionMs)
+                val new = sessionPositionInfo(newPosition.positionMs)
+                listeners.forEach { it.onPositionDiscontinuity(old, new, reason) }
+            }
         }
+
+    // The backend player's indices and uids differ from the session timeline, so rebuild them from the session's view.
+    private fun sessionPositionInfo(positionMs: Long): Player.PositionInfo {
+        val timeline = getCurrentTimeline()
+        val index = getCurrentMediaItemIndex()
+        val hasItem = index in 0 until timeline.windowCount
+        return Player.PositionInfo(
+            if (hasItem) timeline.getUidOfPeriod(index) else null,
+            index,
+            getCurrentMediaItem(),
+            if (hasItem) timeline.getUidOfPeriod(index) else null,
+            index,
+            positionMs,
+            positionMs,
+            C.INDEX_UNSET,
+            C.INDEX_UNSET,
+        )
+    }
 
     init {
         musicPlayer.addPlayerListener(musicPlayerListener)
@@ -441,24 +471,13 @@ class MediaSessionPlayer(
                 musicPlayer.wantsPlaybackState,
                 musicPlayer.playbackStateFlow,
                 musicPlayer.playbackTransitionPending,
-            ) { _, _, _, _ -> Triple(isPlaying, playbackState, playWhenReady) }
-                .distinctUntilChanged()
-                .collect { state ->
-                    val previous = publishedPlaybackState
-                    publishedPlaybackState = state
-                    listeners.forEach {
-                        if (previous?.first != state.first) it.onIsPlayingChanged(state.first)
-                        if (previous?.second != state.second) it.onPlaybackStateChanged(state.second)
-                        if (previous?.third !=
-                            state.third
-                        ) {
-                            it.onPlayWhenReadyChanged(state.third, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-                        }
-                    }
-                }
+            ) { _, _, _, _ -> }
+                .collect { publishPlaybackState() }
         }
         scope.launch {
             musicPlayer.currentSong.collectLatest {
+                // Media3 may repost a stale notification if it sees cleared metadata before the stop's idle state.
+                publishPlaybackState()
                 listeners.forEach {
                     it.onMediaItemTransition(getCurrentMediaItem(), Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
                     it.onMediaMetadataChanged(getMediaMetadata())
@@ -620,6 +639,20 @@ class MediaSessionPlayer(
             onRemoteSeek(position)
         } else {
             musicPlayer.seekTo(position, source)
+        }
+    }
+
+    private fun publishPlaybackState() {
+        val state = Triple(isPlaying, playbackState, playWhenReady)
+        val previous = publishedPlaybackState
+        if (previous == state) return
+        publishedPlaybackState = state
+        listeners.forEach {
+            if (previous?.first != state.first) it.onIsPlayingChanged(state.first)
+            if (previous?.second != state.second) it.onPlaybackStateChanged(state.second)
+            if (previous?.third != state.third) {
+                it.onPlayWhenReadyChanged(state.third, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
         }
     }
 
@@ -919,7 +952,7 @@ class MediaSessionPlayer(
         if (isPlaybackLockedProvider()) return
         if (interceptDeviceConnect(DcPlaybackCommand(DcPlaybackAction.PREVIOUS))) return
         getPreviousMediaItemIndex().takeUnless { it == C.INDEX_UNSET }?.let {
-            musicPlayer.skipToQueueItem(it, resumePlayback = musicPlayer.wantsPlayback)
+            musicPlayer.skipToQueueItem(it, resumePlayback = musicPlayer.wantsPlayback, backward = true)
         }
     }
 
