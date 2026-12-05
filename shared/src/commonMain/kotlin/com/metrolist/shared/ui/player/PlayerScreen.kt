@@ -193,6 +193,8 @@ import com.metrolist.shared.ui.LocalIsInPipMode
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.LocalPlayerImmersiveMode
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
@@ -1073,6 +1075,7 @@ fun PlayerScreen(
                 LocalPlayerPositionActive provides (playerContentState.isPositionActive && !queueCoversPlayer),
                 LocalPlayerBackgroundAnimating provides (contentActive && isPlaying),
             ) {
+                val hazeState = rememberHazeState()
                 Box(
                     modifier =
                         Modifier
@@ -1088,7 +1091,12 @@ fun PlayerScreen(
                     )
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }
+                                .hazeSource(hazeState),
+                        ) {
                             if (playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK && currentSong?.displayThumbnail != null) {
                                 PlayerBackgroundArtwork(currentSong.displayThumbnail!!, artworkCrossfade) { backgroundUrl ->
                                     PlayerBlurredArtworkBackground(
@@ -1506,21 +1514,17 @@ fun PlayerScreen(
                                                 },
                                         ) { displayedSong ->
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Text(
-                                                    text = displayedSong?.title ?: stringResource(Res.string.unknown),
-                                                    style =
-                                                        songTitleStyle(
-                                                            displayedSong?.title.orEmpty(),
-                                                            if (usesCanvasThumbnail) {
-                                                                MaterialTheme.typography.titleMedium
-                                                            } else {
-                                                                MaterialTheme.typography.titleLarge
-                                                            },
-                                                        ),
-                                                    color = textBackgroundColor,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                val titleText = displayedSong?.title ?: stringResource(Res.string.unknown)
+                                                val titleStyle =
+                                                    songTitleStyle(
+                                                        displayedSong?.title.orEmpty(),
+                                                        if (usesCanvasThumbnail) {
+                                                            MaterialTheme.typography.titleMedium
+                                                        } else {
+                                                            MaterialTheme.typography.titleLarge
+                                                        },
+                                                    )
+                                                Box(
                                                     modifier =
                                                         Modifier
                                                             .playerBrightBlend()
@@ -1535,7 +1539,21 @@ fun PlayerScreen(
                                                                     )
                                                                 } ?: Modifier,
                                                             ),
-                                                )
+                                                ) {
+                                                    PlayerGlyphBlur(
+                                                        text = titleText,
+                                                        hazeState = hazeState,
+                                                        style = titleStyle,
+                                                    )
+                                                    Text(
+                                                        text = titleText,
+                                                        style = titleStyle,
+                                                        color = textBackgroundColor,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                                 PlayerArtistLine(
                                                     artists = displayedSong?.artists,
                                                     onNavigateToArtist = onNavigateToArtist,
