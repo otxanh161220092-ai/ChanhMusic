@@ -60,57 +60,6 @@ private fun titleHash(title: String): Int {
     return (h xor (h ushr 16)) and Int.MAX_VALUE
 }
 
-/**
- * Mood of a song, guessed from words in its title and artist name. Matching is per whole word,
- * so "ma" does not match "mama". Songs with no matching word use the full pool.
- */
-private enum class TitleVibe(val words: Set<String>, val faces: List<SongTitleFace>) {
-    DARK(
-        setOf("dark", "devil", "blood", "hell", "death", "ghost", "kill", "sin", "demon", "den", "đen", "mau", "máu", "quy", "quỷ", "chet", "chết", "ma"),
-        listOf(
-            SongTitleFace.NOSIFER, SongTitleFace.SANCREEK, SongTitleFace.RUBIK_BURNED, SongTitleFace.VAST_SHADOW,
-            SongTitleFace.UNIFRAKTUR, SongTitleFace.PIRATA, SongTitleFace.RUBIK_DIRT, SongTitleFace.BOLDONSE,
-            SongTitleFace.GLOOCK, SongTitleFace.DISPLAY_VI, SongTitleFace.BIG_VI,
-        ),
-    ),
-    ROMANTIC(
-        setOf("love", "heart", "kiss", "dream", "moon", "night", "star", "sky", "miss", "tinh", "tình", "yeu", "yêu", "tim", "trang", "trăng", "dem", "đêm", "sao", "mo", "mơ", "nho", "nhớ", "anh", "em"),
-        listOf(
-            SongTitleFace.LOBSTER_VI, SongTitleFace.DREAMY_VI, SongTitleFace.ROMANTIC_VI, SongTitleFace.CURSIVE_VI,
-            SongTitleFace.FRAUNCES_ITALIC_VI, SongTitleFace.FRAUNCES_VI, SongTitleFace.VIDALOKA, SongTitleFace.EWERT,
-            SongTitleFace.ITALIANA, SongTitleFace.DECO, SongTitleFace.INSTRUMENT_ITALIC, SongTitleFace.CRIMSON_VI,
-            SongTitleFace.PLEX_SERIF_ITALIC_VI,
-        ),
-    ),
-    TECH(
-        setOf("robot", "digital", "neon", "cyber", "electric", "machine", "system", "code", "laser", "may", "máy", "dien", "điện"),
-        listOf(
-            SongTitleFace.ORBITRON, SongTitleFace.AUDIOWIDE, SongTitleFace.VT323_VI, SongTitleFace.TEKTUR_VI,
-            SongTitleFace.TEKTUR_MED_VI, SongTitleFace.TECH_VI, SongTitleFace.TECH, SongTitleFace.PIXEL,
-            SongTitleFace.SILKSCREEN, SongTitleFace.WORKBENCH, SongTitleFace.PLEX_MONO_VI, SongTitleFace.JBMONO_VI,
-            SongTitleFace.GEIST_MONO, SongTitleFace.DM_MONO, SongTitleFace.MONO_VI,
-        ),
-    ),
-    RETRO(
-        setOf("old", "retro", "vintage", "memory", "memories", "nostalgia", "summer", "cu", "cũ", "hoai", "hoài", "ky", "ký", "mua", "mùa", "thoi", "thời"),
-        listOf(
-            SongTitleFace.RYE, SongTitleFace.GALINDO, SongTitleFace.RIBEYE, SongTitleFace.CHICLE, SongTitleFace.MODAK,
-            SongTitleFace.FASCINATE, SongTitleFace.RANCHERS, SongTitleFace.LACQUER, SongTitleFace.SARINA,
-            SongTitleFace.SHOJUMARU, SongTitleFace.ARSENAL_VI, SongTitleFace.PARK_VI, SongTitleFace.SERIF_VI,
-            SongTitleFace.PLEX_SERIF_VI, SongTitleFace.YOUNG_SERIF,
-        ),
-    ),
-    PLAYFUL(
-        setOf("party", "dance", "fun", "happy", "yeah", "hey", "boom", "crazy", "vui", "nhay", "nhảy", "cuoi", "cười", "quay", "quẩy"),
-        listOf(
-            SongTitleFace.BANGERS_VI, SongTitleFace.CHERRY_BOMB_VI, SongTitleFace.OI_VI, SongTitleFace.SPLASH_VI,
-            SongTitleFace.GLUTEN_VI, SongTitleFace.KABLAMMO_VI, SongTitleFace.ROUND_VI, SongTitleFace.PLAYFUL,
-            SongTitleFace.FUN, SongTitleFace.BUBBLER, SongTitleFace.FRECKLE, SongTitleFace.GRIFFY, SongTitleFace.BAGEL,
-            SongTitleFace.DYNAPUFF,
-        ),
-    ),
-}
-
 private val VIETNAMESE_FACES: List<SongTitleFace> =
     listOf(
         SongTitleFace.SANS_VI, SongTitleFace.ROMANTIC_VI, SongTitleFace.CURSIVE_VI,
@@ -155,22 +104,19 @@ private val LATIN_FACES: List<SongTitleFace> =
             SongTitleFace.NOTABLE, SongTitleFace.LACQUER, SongTitleFace.DYNAPUFF,
         )
 
-private fun pickFace(title: String, artist: String, vietnamese: Boolean): SongTitleFace {
-    val words = "$title $artist".lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.toSet()
-    val vibe = TitleVibe.entries.firstOrNull { v -> v.words.any { it in words } }
-    val allowed = if (vietnamese) VIETNAMESE_FACES else LATIN_FACES
-    val vibePool = vibe?.faces?.filter { it in allowed }.orEmpty()
-    val pool = vibePool.ifEmpty { allowed }
+/** The face depends only on the title: the same title always gets the same face. */
+private fun pickFace(title: String, vietnamese: Boolean): SongTitleFace {
+    val pool = if (vietnamese) VIETNAMESE_FACES else LATIN_FACES
     return pool[titleHash(title) % pool.size]
 }
 
 /**
- * Style for a song title: the face is chosen from the title and artist mood, and the size shrinks
+ * Style for a song title: the face is picked from the title, and the size shrinks
  * for long titles so they fit the single-line title slot.
  */
 @Composable
-fun songTitleStyle(title: String, base: TextStyle, artist: String = ""): TextStyle {
-    val face = pickFace(title, artist, hasVietnamese(title))
+fun songTitleStyle(title: String, base: TextStyle): TextStyle {
+    val face = pickFace(title, hasVietnamese(title))
     val family = remember(face) { songTitleFontFamily(face) }
     val lengthScale =
         when {
