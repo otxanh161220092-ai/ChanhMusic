@@ -1251,7 +1251,8 @@ fun PlayerScreen(
 
                     // Blur only Spotify canvas; Apple animated cover only when the setting is on; static artwork never.
                     val blurPanelVisible =
-                        renderAnimatedCover && (
+                        !uiState.isLyricsVisible &&
+                            renderAnimatedCover && (
                             (canRenderCanvasThumbnail && usesCanvasThumbnail) ||
                                 (isArtworkCover && Settings.shared.blurAnimatedCoverInPlayer)
                         )
@@ -1259,6 +1260,7 @@ fun PlayerScreen(
                         PlayerBottomBlurPanel(
                             hazeState = hazeState,
                             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.55f),
+                            lowCost = Settings.shared.hazeBlurPerformanceMode,
                         )
                     }
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.graphics.Color
@@ -33,8 +34,14 @@ private val PlayerPanelBlurStyle =
 fun PlayerBottomBlurPanel(
     hazeState: HazeState,
     modifier: Modifier = Modifier,
+    lowCost: Boolean = false,
 ) {
     Box(
-        modifier = modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = PlayerPanelBlurStyle),
+        modifier =
+            modifier.hazeBlur(
+                input = HazeInput.Sources(hazeState),
+                style = PlayerPanelBlurStyle,
+                performanceMode = if (lowCost) HazePerformanceMode.Performance else HazePerformanceMode.Default,
+            ),
     )
 }

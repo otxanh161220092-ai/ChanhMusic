@@ -591,6 +591,8 @@
     <!-- Translators: Option or section label for animated cover resolution high in the settings. -->
     <string name="animated_cover_resolution_high">High (1080p)</string>
     <string name="blur_animated_cover_in_player">Blur animated cover in player</string>
+    <string name="haze_blur_performance_mode">Blur performance mode</string>
+    <string name="haze_blur_performance_mode_desc">Lower quality blur that costs less GPU time. Helps when the player lags.</string>
     <string name="blur_animated_cover_in_player_desc">Also blur the Apple Music animated cover behind the player controls. Spotify canvas is always blurred.</string>
     <!-- Translators: Animated-cover resolution option that keeps the source resolution. -->
     <string name="animated_cover_resolution_original">Original</string>

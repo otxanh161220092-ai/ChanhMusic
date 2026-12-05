@@ -775,6 +775,12 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     description = stringResource(Res.string.blur_animated_cover_in_player_desc),
                     checked = settings.blurAnimatedCoverInPlayer,
                 ) { settings.blurAnimatedCoverInPlayer = it }
+                switch(
+                    id = "hazeBlurPerformanceMode",
+                    title = stringResource(Res.string.haze_blur_performance_mode),
+                    description = stringResource(Res.string.haze_blur_performance_mode_desc),
+                    checked = settings.hazeBlurPerformanceMode,
+                ) { settings.hazeBlurPerformanceMode = it }
                 if (host.platform != SettingsPlatform.DESKTOP) {
                     switch(
                         id = "disableAnimatedArtworkOnMobileData",

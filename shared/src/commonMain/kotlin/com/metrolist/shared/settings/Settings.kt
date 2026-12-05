@@ -62,6 +62,7 @@ import com.metrolist.shared.constants.DevtoolsBenchmarkClientsKey
 import com.metrolist.shared.constants.DevtoolsPlaybackClientKey
 import com.metrolist.shared.constants.DevtoolsUnlockedKey
 import com.metrolist.shared.constants.BlurAnimatedCoverInPlayerKey
+import com.metrolist.shared.constants.HazeBlurPerformanceModeKey
 import com.metrolist.shared.constants.DisableAnimatedArtworkOnMobileDataKey
 import com.metrolist.shared.constants.DiscordPendingAuthSessionKey
 import com.metrolist.shared.constants.DownloadQueueJsonKey
@@ -709,6 +710,7 @@ class Settings(
     var enableAnimatedCovers by preference(false)
     var disableAnimatedArtworkOnMobileData by preference(DisableAnimatedArtworkOnMobileDataKey, false)
     var blurAnimatedCoverInPlayer by preference(BlurAnimatedCoverInPlayerKey, false)
+    var hazeBlurPerformanceMode by preference(HazeBlurPerformanceModeKey, false)
 
     fun isAnimatedArtworkAllowedOnNetwork(network: PlaybackNetworkState = PlaybackNetworkStateStore.current): Boolean =
         !disableAnimatedArtworkOnMobileData || !network.isCellular
