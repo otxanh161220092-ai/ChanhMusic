@@ -155,20 +155,12 @@ private val LATIN_FACES: List<SongTitleFace> =
             SongTitleFace.NOTABLE, SongTitleFace.LACQUER, SongTitleFace.DYNAPUFF,
         )
 
-/** Psychedelic/liquid faces for the default pool of Latin titles. */
-private val PSYCHEDELIC_FACES: List<SongTitleFace> =
-    listOf(
-        SongTitleFace.MONOTON, SongTitleFace.RUBIK_GLITCH, SongTitleFace.SHRIKHAND, SongTitleFace.LOBSTER_VI,
-        SongTitleFace.BUNGEE_SHADE_VI, SongTitleFace.SEDGWICK_VI, SongTitleFace.KABLAMMO_VI, SongTitleFace.GLUTEN_VI,
-        SongTitleFace.SPLASH_VI, SongTitleFace.OJUJU_VI, SongTitleFace.TOURNEY_VI, SongTitleFace.WIDE_VI,
-    )
-
 private fun pickFace(title: String, artist: String, vietnamese: Boolean): SongTitleFace {
     val words = "$title $artist".lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }.toSet()
     val vibe = TitleVibe.entries.firstOrNull { v -> v.words.any { it in words } }
     val allowed = if (vietnamese) VIETNAMESE_FACES else LATIN_FACES
     val vibePool = vibe?.faces?.filter { it in allowed }.orEmpty()
-    val pool = vibePool.ifEmpty { if (vibe == null && !vietnamese) PSYCHEDELIC_FACES.filter { it in allowed } else allowed }
+    val pool = vibePool.ifEmpty { allowed }
     return pool[titleHash(title) % pool.size]
 }
 
