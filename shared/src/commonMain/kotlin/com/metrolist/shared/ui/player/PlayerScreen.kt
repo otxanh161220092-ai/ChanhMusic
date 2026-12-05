@@ -1249,6 +1249,11 @@ fun PlayerScreen(
                         }
                     }
 
+                    PlayerBottomBlurPanel(
+                        hazeState = hazeState,
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.45f),
+                    )
+
                     SharedTransitionLayout(
                         modifier =
                             Modifier
@@ -1540,11 +1545,6 @@ fun PlayerScreen(
                                                                 } ?: Modifier,
                                                             ),
                                                 ) {
-                                                    PlayerGlyphBlur(
-                                                        text = titleText,
-                                                        hazeState = hazeState,
-                                                        style = titleStyle,
-                                                    )
                                                     Text(
                                                         text = titleText,
                                                         style = titleStyle,
