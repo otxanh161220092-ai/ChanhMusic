@@ -7,6 +7,7 @@
 
 package com.metrolist.shared.ui.player
 
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
@@ -460,6 +461,40 @@ internal fun SeekFeedbackOverlay(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerScreen(
+    viewModel: PlayerViewModel,
+    bottomSheetState: BottomSheetState,
+    onClose: () -> Unit = {},
+    onNavigateToAlbum: (String) -> Unit = {},
+    onNavigateToArtist: (String) -> Unit = {},
+    onNavigateToListenTogether: () -> Unit = {},
+    onNavigateToIntegrations: () -> Unit = {},
+    modifier: Modifier = Modifier,
+    requestPlayPauseFocus: Boolean = false,
+    onPlayPauseFocusRequested: () -> Unit = {},
+    onLyricsVisibleChange: (Boolean) -> Unit = {},
+    isScreenVisible: Boolean = true,
+) {
+    val hazeState = rememberHazeState()
+    CompositionLocalProvider(LocalPlayerHazeState provides hazeState) {
+        PlayerScreenContent(
+            viewModel = viewModel,
+            bottomSheetState = bottomSheetState,
+            onClose = onClose,
+            onNavigateToAlbum = onNavigateToAlbum,
+            onNavigateToArtist = onNavigateToArtist,
+            onNavigateToListenTogether = onNavigateToListenTogether,
+            onNavigateToIntegrations = onNavigateToIntegrations,
+            modifier = modifier,
+            requestPlayPauseFocus = requestPlayPauseFocus,
+            onPlayPauseFocusRequested = onPlayPauseFocusRequested,
+            onLyricsVisibleChange = onLyricsVisibleChange,
+            isScreenVisible = isScreenVisible,
+        )
+    }
+}
+
+@Composable
+private fun PlayerScreenContent(
     viewModel: PlayerViewModel,
     bottomSheetState: BottomSheetState,
     onClose: () -> Unit = {},
@@ -1087,6 +1122,9 @@ fun PlayerScreen(
                                 .background(backgroundColor),
                     )
 
+                    Box(
+                        modifier = Modifier.fillMaxSize().playerHazeSource(),
+                    ) {
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
                             if (playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK && currentSong?.displayThumbnail != null) {
@@ -1240,6 +1278,8 @@ fun PlayerScreen(
                             }
                         }
                     }
+                    }
+
 
                     SharedTransitionLayout(
                         modifier =
@@ -1506,7 +1546,7 @@ fun PlayerScreen(
                                                 },
                                         ) { displayedSong ->
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Text(
+                                                PlayerGlyphText(
                                                     text = displayedSong?.title ?: stringResource(Res.string.unknown),
                                                     style =
                                                         songTitleStyle(
