@@ -191,6 +191,7 @@ data class SongWatchInformation(
     val subscriberCount: String? = null,
     val likeCount: Long? = null,
     val viewCount: Long? = null,
+    val uploadDate: String? = null,
     val description: String? = null,
 )
 
@@ -637,6 +638,7 @@ class YouTubeRepository(
         params: String? = null,
         requestSession: InnerTube.SessionSnapshot = innerTube.sessionSnapshot(),
         includeRecommendations: Boolean = true,
+        missingContentsIsEmpty: Boolean = false,
     ): PaginationResult<YTItem> {
         val voteRevision = SongLikeState.voteObservationRevision()
         requireCurrentSession(requestSession)
@@ -644,6 +646,7 @@ class YouTubeRepository(
             readAccountBrowse(requestSession, browseId, voteRevision = voteRevision) {
                 innerTube.browse(YouTubeClient.WEB_REMIX, browseId = browseId, params = params, setLogin = true)
             }
+        if (firstResponse.contents == null && missingContentsIsEmpty) return PaginationResult(emptyList(), complete = true)
         check(firstResponse.contents != null) { "Missing library contents: $browseId" }
         val first = parseBrowseResponse(firstResponse, includeRecommendations = includeRecommendations)
         requireCurrentSession(requestSession)
@@ -926,6 +929,7 @@ class YouTubeRepository(
                 parsed.continuationBranches.toList(),
                 emptySet(),
                 requestSession,
+                continuation = PlaylistContinuation(response.responseContext?.get("visitorData").primitiveText()),
                 membershipSnapshot = membershipSnapshot,
             )
         } catch (e: CancellationException) {
@@ -957,6 +961,12 @@ class YouTubeRepository(
         applyContentFilters: Boolean = true,
     ): PlaylistPage {
         if (!initial.hasMore) return initial.also { rememberPlaylistMembership(it, applyContentFilters) }
+        // Mix continuations keep generating songs and never end, so the loaded pages are the whole mix.
+        val header = initial.sections["header"]?.filterIsInstance<PlaylistItem>()?.firstOrNull()
+        if (header?.id?.isMixPlaylistId() == true) {
+            requireCurrentSession(initial.session)
+            return initial.copy(pending = emptyList())
+        }
         val sections = linkedMapOf<String, MutableList<YTItem>>()
         var last = initial
         playlistPages(initial, applyContentFilters).collect { page ->
@@ -1042,7 +1052,12 @@ class YouTubeRepository(
         requireCurrentSession(page.session)
         val response =
             try {
-                innerTube.browse(YouTubeClient.WEB_REMIX, continuation = branch.token, setLogin = true)
+                innerTube.browse(
+                    YouTubeClient.WEB_REMIX,
+                    continuation = branch.token,
+                    setLogin = true,
+                    requestVisitorData = page.continuation.visitorData,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1072,7 +1087,7 @@ class YouTubeRepository(
             sections = sections,
             pending = pending,
             seen = seen,
-            continuation = PlaylistContinuation(),
+            continuation = PlaylistContinuation(page.continuation.visitorData),
         )
     }
 
@@ -1270,7 +1285,8 @@ class YouTubeRepository(
 
     suspend fun getSavedEpisodesForSync(): List<EpisodeItem> {
         require(innerTube.hasSapCookieAuth()) { "YouTube Music sign-in is required" }
-        val result = getAllBrowseItems("VLSE", includeRecommendations = false)
+        // YouTube omits contents for an empty Episodes for later list.
+        val result = getAllBrowseItems("VLSE", includeRecommendations = false, missingContentsIsEmpty = true)
         check(result.complete) { "Saved episode pagination ended before the final page" }
         return result.items
             .mapNotNull { item ->
@@ -1392,11 +1408,12 @@ class YouTubeRepository(
     ): AlbumPage? {
         val database = databaseProvider()
 
-        suspend fun loadLocal(): AlbumPage? =
+        suspend fun loadLocal(requireComplete: Boolean = false): AlbumPage? =
             database
-                ?.loadOfflineAlbum(albumId, offlineSongAvailabilityProvider()?.songIds())
+                ?.loadOfflineAlbum(albumId, offlineSongAvailabilityProvider()?.songIds(), requireComplete)
                 ?.let { if (applyContentFilters) BlockedContent.filterAlbumPage(it) else it }
         if (!PlaybackNetworkStateStore.current.connected) return loadLocal()
+        loadLocal(requireComplete = true)?.let { return it }
         var stage = "browse"
         return try {
             val requestSession = innerTube.sessionSnapshot()
@@ -1434,10 +1451,13 @@ class YouTubeRepository(
                         seen = emptySet(),
                         session = requestSession,
                         album = albumItem,
+                        continuation = PlaylistContinuation(response.responseContext?.get("visitorData").primitiveText()),
                     )
                 } else {
                     getPlaylistPlaybackPage(albumItem.playlistId ?: return loadLocal()).copy(album = albumItem)
                 }
+            // A failed playlist request falls back to downloaded tracks; storing them would replace the full album.
+            if (playlistTracks.isOffline) return loadLocal()
             // An album's playlist comes back empty when the account cannot play most of it; the browse shelf still lists every track.
             val shelfSongs =
                 if (playlistTracks.songs.isEmpty() && !playlistTracks.hasMore) secondaryContents.albumShelfSongs() else emptyList()
@@ -1469,7 +1489,7 @@ class YouTubeRepository(
                     artistAlbums = artistAlbums,
                     description = albumHeader.description,
                 )
-            database?.storeAlbumPage(page)
+            database?.storeAlbumPage(page, hasHeaderMetadata = true)
             if (applyContentFilters) BlockedContent.filterAlbumPage(page) else page
         } catch (e: CancellationException) {
             throw e
@@ -1766,6 +1786,15 @@ class YouTubeRepository(
                     ?.get("videoOwnerRenderer")
                     .asObject()
             val likeEntity = response.findFirstObject("likeCountEntity")
+            // WEB now sends an unset likeCountEntity; the exact count is only in the like button's accessibility text.
+            val likeButton =
+                response
+                    .findFirstObject("segmentedLikeDislikeButtonViewModel")
+                    ?.get("likeButtonViewModel")
+                    .asObject()
+                    ?.findFirstObject("defaultButtonViewModel")
+                    ?.get("buttonViewModel")
+                    .asObject()
             val viewEntity = response.findFirstObject("viewCountEntity")
 
             SongWatchInformation(
@@ -1785,10 +1814,17 @@ class YouTubeRepository(
                     likeEntity?.longValue("likeCountIfIndifferentNumber")
                         ?: likeEntity?.longValue("likeCountIfLikedNumber")
                         ?: likeEntity?.get("expandedLikeCountIfIndifferent").textContent().parseIntegerCount()
-                        ?: likeEntity?.get("expandedLikeCountIfLiked").textContent().parseIntegerCount(),
+                        ?: likeEntity?.get("expandedLikeCountIfLiked").textContent().parseIntegerCount()
+                        ?: likeButton?.get("accessibilityText").primitiveText().parseIntegerCount(),
                 viewCount =
                     viewEntity?.longValue("viewCountNumber")
                         ?: viewEntity?.get("unlabeledViewCountValue").textContent().parseIntegerCount(),
+                uploadDate =
+                    response
+                        .findFirstObject("videoPrimaryInfoRenderer")
+                        ?.get("dateText")
+                        .textContent()
+                        ?.takeIf { it.isNotBlank() },
                 description =
                     secondaryInfo
                         ?.get("attributedDescription")

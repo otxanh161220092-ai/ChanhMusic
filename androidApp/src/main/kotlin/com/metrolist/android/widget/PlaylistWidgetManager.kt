@@ -14,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.net.Uri
 import android.os.Bundle
 import android.util.LruCache
 import android.view.View
@@ -25,6 +26,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.toBitmap
+import com.metrolist.android.App
 import com.metrolist.android.MainActivity
 import com.metrolist.android.R
 import com.metrolist.android.playback.mediaArtworkUri
@@ -91,6 +93,10 @@ class PlaylistWidgetManager(
 
     @Synchronized
     fun updateObservation() {
+        if (!(context.applicationContext as App).onboardingManager.isComplete) {
+            stopObservation()
+            return
+        }
         val manager = AppWidgetManager.getInstance(context)
         val widgetIds = manager.getAppWidgetIds(ComponentName(context, PlaylistWidgetReceiver::class.java))
         quickPickCapacity.value =
@@ -599,6 +605,7 @@ class PlaylistWidgetManager(
             item.key.hashCode(),
             Intent(context, MainActivity::class.java).apply {
                 action = MainActivity.ACTION_OPEN_WIDGET_TARGET
+                data = item.pendingIntentData()
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(MainActivity.EXTRA_WIDGET_TARGET_TYPE, item.targetType)
                 putExtra(MainActivity.EXTRA_WIDGET_TARGET_ID, item.targetId)
@@ -612,12 +619,22 @@ class PlaylistWidgetManager(
             item.key.hashCode() xor 0x3522,
             Intent(context, WidgetActionReceiver::class.java).apply {
                 action = PlaylistWidgetReceiver.ACTION_PLAY_TARGET
+                data = item.pendingIntentData()
                 putExtra(PlaylistWidgetReceiver.EXTRA_TARGET_TYPE, item.targetType)
                 putExtra(PlaylistWidgetReceiver.EXTRA_TARGET_ID, item.targetId)
                 putExtra(PlaylistWidgetReceiver.EXTRA_TARGET_TITLE, item.title)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+
+    private fun QuickPick.pendingIntentData(): Uri =
+        Uri
+            .Builder()
+            .scheme("metrolist-widget")
+            .authority("playlist-target")
+            .appendPath(targetType)
+            .appendPath(targetId)
+            .build()
 
     private fun getMusicWidgetIntent(
         action: String,

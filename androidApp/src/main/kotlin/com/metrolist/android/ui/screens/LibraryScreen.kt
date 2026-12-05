@@ -153,6 +153,7 @@ import com.metrolist.shared.ui.screens.rememberLibrarySearchScrollState
 import com.metrolist.shared.ui.theme.gridCellShape
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.ShareUrls
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -303,7 +304,15 @@ fun LibraryScreen(
         action: (List<SongItem>) -> Unit,
     ) {
         scope.launch {
-            val songs = runCatching { loadSongs(item) }.getOrDefault(emptyList())
+            val songs =
+                try {
+                    loadSongs(item)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(context, errorOccurredText, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
             if (songs.isNotEmpty()) action(songs)
         }
     }
@@ -312,8 +321,10 @@ fun LibraryScreen(
         item: YTItem,
         playNext: Boolean,
     ) {
-        withSongs(item) { songs ->
-            playerConnection?.addToQueue(songs, playNext)
+        when {
+            item is PlaylistItem && !item.isLocal -> playerConnection?.queuePlaylist(item.id, playNext)
+            item is AlbumItem -> playerConnection?.queueAlbum(item.id, playNext)
+            else -> withSongs(item) { songs -> playerConnection?.addToQueue(songs, playNext) }
         }
     }
 

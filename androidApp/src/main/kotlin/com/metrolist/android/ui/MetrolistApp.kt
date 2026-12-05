@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -129,6 +130,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -316,6 +318,7 @@ import com.metrolist.shared.ui.YouTubeSyncSnackbar
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.DISMISSED_ANCHOR
+import com.metrolist.shared.ui.components.DynamicNotificationPill
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LocalDownloadedSongIds
 import com.metrolist.shared.ui.components.PopupContent
@@ -1504,14 +1507,22 @@ fun MetrolistApp(
                                                                     ""
                                                                 }
                                                             },
-                                                        showWarning = hasPendingUpdate && navigationState.topLevelRoute == Screen.Home,
+                                                        // Offline the update cannot be fetched anyway, and the account badge still shows it.
+                                                        showWarning =
+                                                            hasPendingUpdate &&
+                                                                navigationState.topLevelRoute == Screen.Home &&
+                                                                playbackNetworkState.connected,
                                                     )
                                                 }
                                                 val topBarSubtitle: @Composable () -> Unit = {
                                                     if (navigationState.topLevelRoute == Screen.Home &&
                                                         !playbackNetworkState.connected
                                                     ) {
-                                                        Text(stringResource(Res.string.offline_mode))
+                                                        Text(
+                                                            stringResource(Res.string.offline_mode),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
                                                     }
                                                 }
                                                 // The desktop rail already lists these destinations, so the app bar must not repeat them.
@@ -1945,11 +1956,29 @@ fun MetrolistApp(
                         modifier =
                             Modifier
                                 .align(
-                                    Alignment.BottomCenter,
-                                ).windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
-                                .padding(bottom = miniPlayerCollapsedBound + 16.dp)
-                                .zIndex(100f),
-                    )
+                                    if (isPlayerExpandedOrExpanding) {
+                                        Alignment.TopCenter
+                                    } else {
+                                        Alignment.BottomCenter
+                                    },
+                                ).windowInsetsPadding(
+                                    if (isPlayerExpandedOrExpanding) {
+                                        WindowInsets.statusBars
+                                            .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+                                            .union(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
+                                    } else {
+                                        horizontalSystemBars.only(WindowInsetsSides.Horizontal)
+                                    },
+                                ).padding(
+                                    if (isPlayerExpandedOrExpanding) {
+                                        PaddingValues(top = 12.dp, start = 16.dp, end = 16.dp)
+                                    } else {
+                                        PaddingValues(bottom = miniPlayerCollapsedBound + 16.dp)
+                                    },
+                                ).zIndex(100f),
+                    ) { snackbarData ->
+                        DynamicNotificationPill(snackbarData)
+                    }
 
                     PopupVisibility(visible = showContinuePlaybackPrompt) {
                         AlertDialog(
@@ -2183,15 +2212,19 @@ private fun AppTitleWithUpdateWarning(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleLargeEmphasized,
         )
         if (showWarning) {
             Text(
                 text = stringResource(Res.string.updates_pending_parenthetical),
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
