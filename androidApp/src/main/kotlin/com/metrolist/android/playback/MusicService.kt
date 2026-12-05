@@ -34,7 +34,6 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
-import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
@@ -2037,17 +2036,14 @@ class MusicService :
         request: QueuePlaybackRequest,
     ) {
         val available = audioCacheManager.cachedSongIds(player.songQueue.value.mapTo(mutableSetOf()) { it.id })
-        // Read the queue after the lookup suspends, so a queue move meanwhile cannot shift the chosen index.
-        val songs = player.songQueue.value
-        val currentIndex = player.currentMediaItemIndex.value
-        val repeatAll = _repeatMode.value == Player.REPEAT_MODE_ALL
-        val isPlayable: suspend (SongItem) -> Boolean = { song ->
-            song.isLocal || song.id.startsWith("local_") || song.id in available
-        }
-        // Previous keeps moving backwards; without an earlier playable track it returns forwards as before.
         val next =
-            nextOfflineQueueIndex(songs, currentIndex, repeatAll, backward = request.backward, isPlayable = isPlayable)
-                ?: if (request.backward) nextOfflineQueueIndex(songs, currentIndex, repeatAll, isPlayable = isPlayable) else null
+            nextOfflineQueueIndex(
+                player.songQueue.value,
+                player.currentMediaItemIndex.value,
+                _repeatMode.value == Player.REPEAT_MODE_ALL,
+            ) { song ->
+                song.isLocal || song.id.startsWith("local_") || song.id in available
+            }
         if (!isCurrentQueueRequest(sessionId, request)) return
         if (next != null && !AndroidListenTogetherManager.isGuestPlaybackLocked && !AndroidDeviceConnect.manager.remote.isActive) {
             player.skipToQueueItem(next, resumePlayback = player.wantsPlayback)
@@ -2977,20 +2973,6 @@ class MusicService :
     }
 
     private inner class AutomotiveSessionCallback : MediaLibrarySession.Callback {
-        override fun onMediaButtonEvent(
-            session: MediaSession,
-            controllerInfo: MediaSession.ControllerInfo,
-            intent: Intent,
-        ): Boolean {
-            // Media3 stops the player on dismissal, which closes it and resets the position; ending the service keeps both for restore.
-            if (intent.getBooleanExtra(MediaNotification.NOTIFICATION_DISMISSED_EVENT_KEY, false) && dismissalMayEndService()) {
-                // The save is async; reopening the app or pressing play meanwhile must keep the service.
-                serviceScope.launch { stopPlaybackService(::dismissalMayEndService) }
-                return true
-            }
-            return super.onMediaButtonEvent(session, controllerInfo, intent)
-        }
-
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
