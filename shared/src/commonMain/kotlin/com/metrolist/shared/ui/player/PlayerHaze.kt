@@ -7,7 +7,9 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import androidx.compose.ui.graphics.Color
 import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 
 /**
@@ -17,7 +19,8 @@ import dev.chrisbanes.haze.blur.hazeBlur
 private val PlayerPanelBlurStyle =
     HazeBlurStyle {
         blurEnabled(true)
-        blurRadius(40.dp)
+        blurRadius(60.dp)
+        colorEffects(listOf(HazeColorEffect.tint(Color.White.copy(alpha = 0.15f))))
         progressive(
             HazeProgressive.verticalGradient(
                 startIntensity = 0f,
