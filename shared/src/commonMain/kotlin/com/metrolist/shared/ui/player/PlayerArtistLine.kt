@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import dev.chrisbanes.haze.HazeState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.unknown_artist
 import com.metrolist.shared.generated.resources.view_artist
@@ -116,14 +115,12 @@ fun PlayerArtistLine(
     iterations: Int = 1,
     initialDelayMillis: Int = 3000,
     fallbackText: String = stringResource(Res.string.unknown_artist),
-    hazeState: HazeState? = null,
 ) {
     var contentWidth by remember { mutableIntStateOf(0) }
     var containerWidth by remember { mutableIntStateOf(0) }
     val offset = remember { Animatable(0f) }
     val layoutDirection = LocalLayoutDirection.current
     val artistBounds = remember(artists, layoutDirection) { mutableStateMapOf<Int, IntRect>() }
-    val glyphShapes = remember(artists) { mutableMapOf<Int, GlyphShapeState>() }
     var focusedArtist by remember { mutableStateOf<Int?>(null) }
     val focusedBounds = focusedArtist?.let(artistBounds::get)
     val active =
@@ -190,10 +187,9 @@ fun PlayerArtistLine(
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier =
-                                        (
-                                            if (id.isNullOrBlank()) {
-                                                Modifier
-                                            } else {
+                                        if (id.isNullOrBlank()) {
+                                            Modifier
+                                        } else {
                                             Modifier
                                                 .focusProperties { canFocus = copy == 0 }
                                                 .onFocusChanged {
@@ -221,12 +217,7 @@ fun PlayerArtistLine(
                                                     CollectionPreviews.record(artist)
                                                     onNavigateToArtist(id)
                                                 }
-                                            }
-                                        ).playerGlyphBlur(
-                                            hazeState = if (copy == 0) hazeState else null,
-                                            glyphShape = glyphShapes.getOrPut(index) { GlyphShapeState() }.shape,
-                                        ),
-                                    onTextLayout = { if (copy == 0) glyphShapes.getOrPut(index) { GlyphShapeState() }.update(it) },
+                                        },
                                 )
                             }
                         }

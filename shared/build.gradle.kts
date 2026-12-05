@@ -318,8 +318,6 @@ kotlin {
                 implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.1")
                 api("com.github.MetrolistGroup.innertubex:innertubex:$innerTubeXVersion")
                 api(libs.runtime)
-                implementation(libs.haze)
-                implementation(libs.haze.blur)
                 api(libs.foundation)
                 api(libs.androidx.navigationevent.compose)
                 api(libs.material3)

@@ -1,5 +1,4 @@
 [versions]
-haze = "2.2.0"
 palette = "1.0.0"
 androidGradlePlugin = "9.5.1"
 androidNdk = "30.0.16248370"
@@ -54,8 +53,6 @@ jmdns = "3.6.5"
 ktlintGradle = "14.2.0"
 
 [libraries]
-haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
-haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 palette = { module = "androidx.palette:palette", version.ref = "palette" }
 kotlin-annotations-jvm = { module = "org.jetbrains.kotlin:kotlin-annotations-jvm", version.ref = "kotlin" }
 robolectric = { module = "org.robolectric:robolectric", version = "4.18" }
