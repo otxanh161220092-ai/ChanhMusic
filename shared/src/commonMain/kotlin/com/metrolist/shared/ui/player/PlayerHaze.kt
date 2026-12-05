@@ -17,7 +17,7 @@ import dev.chrisbanes.haze.blur.hazeBlur
 private val PlayerPanelBlurStyle =
     HazeBlurStyle {
         blurEnabled(true)
-        blurRadius(20.dp)
+        blurRadius(40.dp)
         progressive(
             HazeProgressive.verticalGradient(
                 startIntensity = 0f,
