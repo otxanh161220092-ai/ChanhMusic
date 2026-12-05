@@ -1538,6 +1538,7 @@ fun PlayerScreen(
                                                         } else {
                                                             MaterialTheme.typography.titleLarge
                                                         },
+                                                        displayedSong?.artists?.joinToString(" ") { it.name }.orEmpty(),
                                                     )
                                                 Box(
                                                     modifier =
