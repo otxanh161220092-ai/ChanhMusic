@@ -1264,6 +1264,12 @@ class AnimatedArtworkService internal constructor(
             var fallbackVariant: String? = null
             var fallbackPixels = Long.MAX_VALUE
             val maxDimension = maxDimensionForSetting(resolution)
+            // Highest-pixel variants can have very high bitrates that fail to load on mobile.
+            // Prefer the best variant under this bandwidth; fall back to the old choice if none fits.
+            val maxBandwidth = 8_000_000L
+            var cappedVariant: String? = null
+            var cappedPixels = 0L
+            var cappedBandwidth = 0L
 
             for (line in lines) {
                 val trimmed = line.trim()
@@ -1300,13 +1306,22 @@ class AnimatedArtworkService internal constructor(
                             bestPixels = pixels
                             bestBandwidth = bandwidth
                         }
+                        if (
+                            minOf(width, height) <= maxDimension &&
+                            (bandwidth == 0L || bandwidth <= maxBandwidth) &&
+                            (pixels > cappedPixels || (pixels == cappedPixels && bandwidth > cappedBandwidth))
+                        ) {
+                            cappedVariant = variantUrl
+                            cappedPixels = pixels
+                            cappedBandwidth = bandwidth
+                        }
                     }
                     currentInfo = null
                 }
             }
 
-            val selected = bestVariant ?: fallbackVariant ?: return null
-            YtLogger.d(TAG, "Selected HLS variant: ${if (bestVariant != null) bestPixels else fallbackPixels} pixels")
+            val selected = cappedVariant ?: bestVariant ?: fallbackVariant ?: return null
+            YtLogger.d(TAG, "Selected HLS variant: ${if (cappedVariant != null) cappedPixels else if (bestVariant != null) bestPixels else fallbackPixels} pixels")
             return selected
         } catch (e: TimeoutCancellationException) {
             YtLogger.w(TAG, "M3U8 request timed out")
