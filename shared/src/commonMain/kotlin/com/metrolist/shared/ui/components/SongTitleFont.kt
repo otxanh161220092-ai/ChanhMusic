@@ -9,7 +9,9 @@ import androidx.compose.ui.text.font.FontFamily
 enum class SongTitleFace {
     SANS_VI, ROMANTIC_VI, CURSIVE_VI, DREAMY_VI, ROUND_VI, MONO_VI,
     SERIF_VI, DISPLAY_VI, GROTESQUE_VI, MONO_BOLD_VI, TECH_VI, SMOOTH_VI, CRIMSON_VI, WIDE_VI,
+    ARSENAL_VI, BIG_VI, PLEX_MONO_VI, PLEX_SERIF_VI, TEKTUR_VI, PARK_VI, JURA_LIGHT_VI,
     TECH, CAPS, HANDWRITTEN, PLAYFUL, ROUND, FUN, ELEGANT,
+    BOLDONSE, ERICA, GLOOCK, ITALIANA, SILKSCREEN, PIXEL, HAND, DECO, YOUNG_SERIF, INSTRUMENT_ITALIC,
 }
 
 /** Platform font for a title face. Android ships the bundled OFL fonts; other platforms fall back to system fonts. */
@@ -53,25 +55,36 @@ private val VIETNAMESE_FACES =
         SongTitleFace.SMOOTH_VI,
         SongTitleFace.CRIMSON_VI,
         SongTitleFace.WIDE_VI,
+        SongTitleFace.ARSENAL_VI,
+        SongTitleFace.BIG_VI,
+        SongTitleFace.PLEX_MONO_VI,
+        SongTitleFace.PLEX_SERIF_VI,
+        SongTitleFace.TEKTUR_VI,
+        SongTitleFace.PARK_VI,
+        SongTitleFace.JURA_LIGHT_VI,
     )
 
+/** Latin-only faces (no Vietnamese glyphs) are used only for titles without Vietnamese letters. */
 private val LATIN_FALLBACK_FACES =
-    listOf(
-        SongTitleFace.ROUND,
-        SongTitleFace.FUN,
-        SongTitleFace.ELEGANT,
-        SongTitleFace.TECH,
-        SongTitleFace.CAPS,
-        SongTitleFace.PLAYFUL,
-        SongTitleFace.SERIF_VI,
-        SongTitleFace.DISPLAY_VI,
-        SongTitleFace.GROTESQUE_VI,
-        SongTitleFace.MONO_BOLD_VI,
-        SongTitleFace.TECH_VI,
-        SongTitleFace.SMOOTH_VI,
-        SongTitleFace.CRIMSON_VI,
-        SongTitleFace.WIDE_VI,
-    )
+    VIETNAMESE_FACES +
+        listOf(
+            SongTitleFace.ROUND,
+            SongTitleFace.FUN,
+            SongTitleFace.ELEGANT,
+            SongTitleFace.TECH,
+            SongTitleFace.CAPS,
+            SongTitleFace.PLAYFUL,
+            SongTitleFace.BOLDONSE,
+            SongTitleFace.ERICA,
+            SongTitleFace.GLOOCK,
+            SongTitleFace.ITALIANA,
+            SongTitleFace.SILKSCREEN,
+            SongTitleFace.PIXEL,
+            SongTitleFace.HAND,
+            SongTitleFace.DECO,
+            SongTitleFace.YOUNG_SERIF,
+            SongTitleFace.INSTRUMENT_ITALIC,
+        )
 
 /**
  * Style for a song title: the face follows the title's vibe, and the size shrinks for long titles
