@@ -193,6 +193,8 @@ import com.metrolist.shared.ui.LocalIsInPipMode
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.LocalPlayerImmersiveMode
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
@@ -1073,6 +1075,7 @@ fun PlayerScreen(
                 LocalPlayerPositionActive provides (playerContentState.isPositionActive && !queueCoversPlayer),
                 LocalPlayerBackgroundAnimating provides (contentActive && isPlaying),
             ) {
+                val hazeState = rememberHazeState()
                 Box(
                     modifier =
                         Modifier
@@ -1088,7 +1091,12 @@ fun PlayerScreen(
                     )
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }
+                                .hazeSource(hazeState),
+                        ) {
                             if (playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK && currentSong?.displayThumbnail != null) {
                                 PlayerBackgroundArtwork(currentSong.displayThumbnail!!, artworkCrossfade) { backgroundUrl ->
                                     PlayerBlurredArtworkBackground(
@@ -1506,6 +1514,7 @@ fun PlayerScreen(
                                                 },
                                         ) { displayedSong ->
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                val titleGlyphs = remember { GlyphShapeState() }
                                                 Text(
                                                     text = displayedSong?.title ?: stringResource(Res.string.unknown),
                                                     style =
@@ -1521,8 +1530,10 @@ fun PlayerScreen(
                                                     maxLines = 1,
                                                     softWrap = false,
                                                     overflow = TextOverflow.Ellipsis,
+                                                    onTextLayout = { titleGlyphs.update(it) },
                                                     modifier =
                                                         Modifier
+                                                            .playerGlyphBlur(hazeState, titleGlyphs.shape)
                                                             .playerBrightBlend()
                                                             .clickable(enabled = displayedSong?.albumId != null) {
                                                                 displayedSong?.albumId?.let(onNavigateToAlbum)
@@ -1539,6 +1550,7 @@ fun PlayerScreen(
                                                 PlayerArtistLine(
                                                     artists = displayedSong?.artists,
                                                     onNavigateToArtist = onNavigateToArtist,
+                                                    hazeState = hazeState,
                                                     iterations = if (LocalPlayerContentActive.current) 1 else 0,
                                                     style =
                                                         if (usesCanvasThumbnail) {
