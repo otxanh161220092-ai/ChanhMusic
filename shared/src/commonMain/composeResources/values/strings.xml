@@ -2991,6 +2991,8 @@
     <string name="crossfade_gapless">Disable for gapless albums</string>
     <!-- Translators: Supporting text beneath the crossfade gapless option in the settings. -->
     <string name="crossfade_gapless_desc">Don\u0027t crossfade if the album is gapless</string>
+    <string name="automix">Automix (experimental)</string>
+    <string name="automix_desc">Beatmatch and crossfade tracks automatically. Engine not connected yet.</string>
 
     <!-- Romanization Settings -->
     <!-- Translators: Option to show translations included with lyrics. -->

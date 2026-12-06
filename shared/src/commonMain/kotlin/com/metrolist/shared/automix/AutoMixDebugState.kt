@@ -24,18 +24,8 @@ data class AutoMixDebugInfo(
 )
 
 object AutoMixDebugState {
-    // DEMO values so the indicator can be checked before the engine exists. The engine replaces them.
-    private val _info = MutableStateFlow<AutoMixDebugInfo?>(
-        AutoMixDebugInfo(
-            stateLabel = "DEMO",
-            outgoingBpm = 115.4,
-            incomingBpm = 117.0,
-            targetBpm = 116.2,
-            syncEnabled = true,
-            mixStartSec = 180.0,
-            mixEndSec = 195.0,
-        ),
-    )
+    // No engine yet, so nothing is published. Demo values were removed on purpose.
+    private val _info = MutableStateFlow<AutoMixDebugInfo?>(null)
     val info: StateFlow<AutoMixDebugInfo?> = _info.asStateFlow()
 
     fun publish(value: AutoMixDebugInfo?) {
