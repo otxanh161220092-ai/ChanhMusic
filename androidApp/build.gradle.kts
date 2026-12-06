@@ -437,6 +437,8 @@ configurations
 dependencies {
     // Fork additions: liquid-glass tab bar and SF-style icons.
     implementation("io.github.kyant0:backdrop:2.0.0")
+    // Automix beat analysis (Beat This! model).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
     implementation("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols:sfsymbols-android:1.1.1") {
         isTransitive = false
     }
