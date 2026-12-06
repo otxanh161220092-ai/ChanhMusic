@@ -19,3 +19,7 @@
 
 # ScrobbleManager uses coroutine lambdas that R8 may strip as unreachable.
 -keep class com.metrolist.shared.scrobble.ScrobbleManager$** { *; }
+
+# ONNX Runtime is called from native code by method/constructor name; R8 must keep it (automix beat analysis).
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
