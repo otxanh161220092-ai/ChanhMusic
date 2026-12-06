@@ -5,7 +5,14 @@
 
 package com.metrolist.shared.ui.player
 
+import com.metrolist.shared.automix.AutoMixDebugState
 import com.metrolist.shared.ui.components.playerControlBlend
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.matchParentSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -152,7 +159,9 @@ internal fun PlayerProgressSlider(
             stringResource(Res.string.playback_position_time, elapsedText, durationText)
         }
 
+    val autoMixInfo by AutoMixDebugState.info.collectAsState()
     key(songId, isLive) {
+      Box {
         PlaybackProgressSlider(
             modifier =
                 Modifier
@@ -222,6 +231,33 @@ internal fun PlayerProgressSlider(
                         disabledInactiveTrackColor = inactive,
                     )
                 },
+        )
+        // TEMPORARY: white overlay marking the automix transition window.
+        autoMixInfo?.let { info ->
+            if (duration > 0L && !isLive) {
+                Canvas(Modifier.matchParentSize()) {
+                    val startX = (info.mixStartSec * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
+                    val endX = (info.mixEndSec * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.35f),
+                        topLeft = Offset(startX, 0f),
+                        size = Size((endX - startX).coerceAtLeast(0f), size.height),
+                    )
+                }
+            }
+        }
+      }
+    }
+
+    // TEMPORARY: automix info line for tracking the mix.
+    autoMixInfo?.let { info ->
+        Text(
+            text = "AM ${info.stateLabel} | out ${"%.1f".format(info.outgoingBpm)} in ${"%.1f".format(info.incomingBpm)} " +
+                "target ${"%.1f".format(info.targetBpm)} sync ${if (info.syncEnabled) "on" else "off"} | " +
+                "mix ${"%.1f".format(info.mixStartSec)}-${"%.1f".format(info.mixEndSec)}s",
+            style = MaterialTheme.typography.labelSmall,
+            color = textBackgroundColor.copy(alpha = 0.75f),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         )
     }
 
