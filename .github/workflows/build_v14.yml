@@ -33,15 +33,29 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Write signing keystore from secret
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            echo "$DEBUG_KEYSTORE_B64" | base64 -d > automix-release.keystore
+            echo "KS_SOURCE=secret" >> "$GITHUB_ENV"
+            echo "Signing with the DEBUG_KEYSTORE secret (same key as the main builds)"
+          else
+            echo "KS_SOURCE=cache" >> "$GITHUB_ENV"
+            echo "DEBUG_KEYSTORE secret is empty, falling back to the branch cache"
+          fi
+
       - name: Restore signing keystore
         id: keystore_cache
+        if: env.KS_SOURCE != 'secret'
         uses: actions/cache/restore@v4
         with:
           path: automix-release.keystore
           key: automix-release-keystore-v1
 
       - name: Create signing keystore if missing
-        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        if: env.KS_SOURCE != 'secret' && steps.keystore_cache.outputs.cache-hit != 'true'
         run: |
           keytool -genkeypair -v \
             -keystore automix-release.keystore \
@@ -54,7 +68,7 @@ jobs:
             -dname "CN=Metrolist Automix,O=Personal,C=VN"
 
       - name: Save signing keystore
-        if: steps.keystore_cache.outputs.cache-hit != 'true'
+        if: env.KS_SOURCE != 'secret' && steps.keystore_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: automix-release.keystore
@@ -66,9 +80,9 @@ jobs:
         env:
           METROLIST_APPLICATION_ID: com.metrolist.music.automix.v14
           KEYSTORE_PATH: ${{ github.workspace }}/automix-release.keystore
-          KEYSTORE_PASSWORD: automixpass
-          KEY_ALIAS: automix
-          KEY_PASSWORD: automixpass
+          KEYSTORE_PASSWORD: ${{ env.KS_SOURCE == 'secret' && 'android' || 'automixpass' }}
+          KEY_ALIAS: ${{ env.KS_SOURCE == 'secret' && 'androiddebugkey' || 'automix' }}
+          KEY_PASSWORD: ${{ env.KS_SOURCE == 'secret' && 'android' || 'automixpass' }}
 
       - name: Report build errors
         if: failure()
@@ -82,6 +96,8 @@ jobs:
           mkdir -p signed
           find androidApp/build/outputs/apk -name "*.apk" | head -n 5
           cp "$(find androidApp/build/outputs/apk/release -name '*.apk' | head -n 1)" signed/metrolist-v14-port.apk
+          echo "Signing source: $KS_SOURCE"
+          keytool -printcert -jarfile signed/metrolist-v14-port.apk | grep -i "SHA256" || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
