@@ -360,6 +360,10 @@ class ExoPlaybackPlayer(
     private val sabrPlaybackCache: SabrPlaybackCache = SabrPlaybackCache(),
 ) : AndroidPlaybackPlayer {
     private val context = context.applicationContext
+
+    init {
+        com.metrolist.android.automix.AutoMixAnalyzer.attach(this.context)
+    }
     private val powerManager = this.context.getSystemService(PowerManager::class.java)
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val playbackReporters = linkedSetOf<YouTubePlaybackReporter>()
@@ -1250,6 +1254,29 @@ class ExoPlaybackPlayer(
             if (_playbackSpeed.value == normalizedSpeed) return
             _playbackSpeed.value = normalizedSpeed
             val parameters = PlaybackParameters(normalizedSpeed, _playbackPitch.value)
+            setPlaybackParameters(exo, parameters)
+            nextPlayer?.let { setPlaybackParameters(it, parameters) }
+        }
+    }
+
+    override fun setAutoMixPlan(
+        outgoingSpeed: Float,
+        incomingSpeed: Float,
+        incomingStartMs: Long,
+    ) {
+        synchronized(tempoPitchLock) {
+            val pitch = _playbackPitch.value
+            setPlaybackParameters(exo, PlaybackParameters(outgoingSpeed, pitch))
+            nextPlayer?.let {
+                setPlaybackParameters(it, PlaybackParameters(incomingSpeed, pitch))
+                if (incomingStartMs > 0L) it.seekTo(incomingStartMs)
+            }
+        }
+    }
+
+    override fun clearAutoMixPlan() {
+        synchronized(tempoPitchLock) {
+            val parameters = PlaybackParameters(_playbackSpeed.value, _playbackPitch.value)
             setPlaybackParameters(exo, parameters)
             nextPlayer?.let { setPlaybackParameters(it, parameters) }
         }

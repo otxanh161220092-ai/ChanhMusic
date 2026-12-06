@@ -23,14 +23,20 @@ object AutoMixAnalyzer {
     private const val MODEL_FILE = "beat_this_final0_q8.onnx"
 
     private val mutex = Mutex()
+    private var appContext: Context? = null
     private var runner: AndroidBeatThisRunner? = null
     private val cache = object : LinkedHashMap<String, BeatGrid?>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BeatGrid?>?): Boolean = size > 32
     }
 
+    fun attach(context: Context) {
+        appContext = context.applicationContext
+    }
+
     /** Returns the beat grid for [key] (usually the video id), decoding [url] when it is not cached. */
-    suspend fun gridFor(context: Context, key: String, url: String, headers: Map<String, String> = emptyMap()): BeatGrid? =
+    suspend fun gridFor(key: String, url: String, headers: Map<String, String> = emptyMap()): BeatGrid? =
         withContext(Dispatchers.Default) {
+            val context = appContext ?: return@withContext null
             mutex.withLock {
                 if (cache.containsKey(key)) return@withLock cache[key]
                 val grid = runCatching {

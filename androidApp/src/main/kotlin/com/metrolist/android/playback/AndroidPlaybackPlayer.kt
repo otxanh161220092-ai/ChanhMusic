@@ -93,6 +93,16 @@ interface AndroidPlaybackPlayer {
 
     fun setNextVolume(level: Float)
 
+    /** Automix: tempo of the outgoing and incoming track for the mix, and where the incoming track starts. */
+    fun setAutoMixPlan(
+        outgoingSpeed: Float,
+        incomingSpeed: Float,
+        incomingStartMs: Long,
+    ) {}
+
+    /** Automix: back to the user's playback speed. */
+    fun clearAutoMixPlan() {}
+
     fun setCrossfadeVolumes(
         outgoingLevel: Float,
         incomingLevel: Float,
