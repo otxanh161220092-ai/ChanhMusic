@@ -1,6 +1,8 @@
 package com.metrolist.shared.automix
 
+import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OnnxValue
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
@@ -19,13 +21,23 @@ class AndroidBeatThisRunner(private val session: OrtSession) : OnnxRunner, AutoC
         val shape = longArrayOf(1, frames.toLong(), BEAT_THIS_MELS.toLong())
         OnnxTensor.createTensor(env, FloatBuffer.wrap(mel), shape).use { tensor ->
             session.run(mapOf(inputName to tensor)).use { outputs ->
-                @Suppress("UNCHECKED_CAST")
-                val beat = (outputs.get(0).value as Array<FloatArray>)[0]
-                @Suppress("UNCHECKED_CAST")
-                val downbeat = (outputs.get(1).value as Array<FloatArray>)[0]
+                // Read the raw float buffers instead of .value: the boxed path crashes the JVM
+                // inside onnxruntime4j for some output layouts (JNI NewObject abort).
+                val beat = readFloats(outputs.get(0), frames)
+                val downbeat = readFloats(outputs.get(1), frames)
                 return beat to downbeat
             }
         }
+    }
+
+    private fun readFloats(value: OnnxValue, frames: Int): FloatArray {
+        val tensor = value as? OnnxTensor ?: error("beat output is not a tensor")
+        require(tensor.info.type == OnnxJavaType.FLOAT) { "beat output is ${tensor.info.type}, expected FLOAT" }
+        val buf = tensor.floatBuffer.duplicate()
+        require(buf.remaining() >= frames) { "beat output has ${buf.remaining()} values for $frames frames" }
+        val out = FloatArray(frames)
+        buf.get(out)
+        return out
     }
 
     override fun close() {
