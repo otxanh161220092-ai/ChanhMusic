@@ -9,7 +9,6 @@ import com.metrolist.shared.automix.AutoMixDebugState
 import com.metrolist.shared.ui.components.playerControlBlend
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
