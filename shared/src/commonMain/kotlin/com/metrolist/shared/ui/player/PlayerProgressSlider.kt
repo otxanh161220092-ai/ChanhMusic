@@ -233,10 +233,12 @@ internal fun PlayerProgressSlider(
         )
         // TEMPORARY: white overlay marking the automix transition window.
         autoMixInfo?.let { info ->
-            if (duration > 0L && !isLive) {
+            val mixStart = info.mixStartSec
+            val mixEnd = info.mixEndSec
+            if (duration > 0L && !isLive && mixStart != null && mixEnd != null) {
                 Canvas(Modifier.matchParentSize()) {
-                    val startX = (info.mixStartSec * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
-                    val endX = (info.mixEndSec * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
+                    val startX = (mixStart * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
+                    val endX = (mixEnd * 1000.0 / duration).toFloat().coerceIn(0f, 1f) * size.width
                     drawRect(
                         color = Color.White.copy(alpha = 0.35f),
                         topLeft = Offset(startX, 0f),
@@ -251,9 +253,9 @@ internal fun PlayerProgressSlider(
     // TEMPORARY: automix info line for tracking the mix.
     autoMixInfo?.let { info ->
         Text(
-            text = "AM ${info.stateLabel} | out ${"%.1f".format(info.outgoingBpm)} in ${"%.1f".format(info.incomingBpm)} " +
-                "target ${"%.1f".format(info.targetBpm)} sync ${if (info.syncEnabled) "on" else "off"} | " +
-                "mix ${"%.1f".format(info.mixStartSec)}-${"%.1f".format(info.mixEndSec)}s",
+            text = "AutoMix: ${info.stateLabel} | BPM out ${fmtBpm(info.outgoingBpm)} in ${fmtBpm(info.incomingBpm)} " +
+                "target ${fmtBpm(info.targetBpm)} sync ${if (info.syncEnabled) "on" else "off"}" +
+                (info.mixStartSec?.let { st -> info.mixEndSec?.let { en -> " | mix ${"%.1f".format(st)}-${"%.1f".format(en)}s" } } ?: ""),
             style = MaterialTheme.typography.labelSmall,
             color = textBackgroundColor.copy(alpha = 0.75f),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -288,3 +290,5 @@ internal fun PlayerProgressSlider(
         }
     }
 }
+
+private fun fmtBpm(bpm: Double?): String = bpm?.let { "%.1f".format(it) } ?: "--"

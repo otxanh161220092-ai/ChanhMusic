@@ -285,6 +285,7 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                 checked = settings.automixEnabled,
             ) {
                 settings.automixEnabled = it
+                com.metrolist.shared.automix.AutoMixDebugState.setEnabled(it)
                 host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
             }
         }
