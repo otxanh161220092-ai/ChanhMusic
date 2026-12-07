@@ -944,6 +944,7 @@ class CrossfadeController(
     private var plannedTransition: Pair<String, Long>? = null
 
     private fun planAutoTransition(player: ExoPlayer) {
+        Log.i("AutomixDiag", "plan: tick duration=${player.duration} hasNext=${player.hasNextMediaItem()} repeat=${player.repeatMode}")
         plannedTransition = null
         // Not while a version swap owns the standby player — see
         // [versionSwapActive]. Nothing to clean up on the way out unlike the
@@ -972,12 +973,14 @@ class CrossfadeController(
             // otherwise sit on screen for as long as the party lasts.
             AppSettings.smartTransitionWindow.value = null
             AppSettings.smartMixInProgress.value = false
+            Log.i("AutomixDiag", "plan: early return #1")
             return
         }
         // Bit-perfect output carries one stream to the DAC, unchanged. A blend
         // needs two, with gain on both, so the queue plays gapless instead.
         if (BitPerfectOutput.status.value.active) {
             AppSettings.smartTransitionWindow.value = null
+            Log.i("AutomixDiag", "plan: early return #2")
             return
         }
         // Nothing to transition *into*, so any analysis state left over from the
@@ -985,6 +988,7 @@ class CrossfadeController(
         // claiming both songs are measured.
         if (!player.hasNextMediaItem()) {
             AppSettings.smartTransitionWindow.value = null
+            Log.i("AutomixDiag", "plan: early return #3")
             return
         }
 
@@ -1011,6 +1015,7 @@ class CrossfadeController(
             // planned for this pair before the loop went on, at a point the
             // playhead now runs past on every lap without anything happening.
             AppSettings.smartTransitionWindow.value = null
+            Log.i("AutomixDiag", "plan: early return #4")
             return
         }
 
@@ -1020,6 +1025,7 @@ class CrossfadeController(
         // first would tie an automatic feature to a manual one it doesn't use.
         if (AppSettings.smartFadeEnabled.value) {
             considerSmartTransition(duration)
+            Log.i("AutomixDiag", "plan: early return #5")
             return
         }
 
@@ -1036,6 +1042,7 @@ class CrossfadeController(
             // [beginSleepFadeOut]. No arm-lead margin: nothing is buffering.
             if (remaining > fade) return
             beginSleepFadeOut(fade)
+            Log.i("AutomixDiag", "plan: early return #6")
             return
         }
         holdAhead(player, duration)
