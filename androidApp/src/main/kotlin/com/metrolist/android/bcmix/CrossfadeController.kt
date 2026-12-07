@@ -1164,123 +1164,10 @@ class CrossfadeController(
             return
         }
 
-        // Loop first, then the normal blend, then plain crossfade. While a loop
-        // is still possible but waiting on analysis, lyrics or the stream, hold
-        // off the blend instead of arming it: nothing reconsiders the loop once
-        // a blend is armed.
-        if (loop == null && loopRefusal?.startsWith("waiting") == true &&
-            (duration - player.currentPosition) > LOOP_ARM_LEAD_MS
-        ) {
-            return
-        }
-
-        // Gated on *both* tracks being measured, not on the plan alone. Until
-        // then the planner is still sizing the overlap from a fallback that
-        // moves as evidence lands, and a marker that slides along the bar while
-        // you watch it is worse than none. Cleared during the transition itself
-        // by [driveLap], because from that moment these fractions describe a
-        // track the session player has already left.
-        //
-        // Asymmetric on purpose, because the two sides are read for different
-        // things and a head-only result covers one of them completely.
-        //
-        // Where the window *sits* comes almost entirely from the outgoing track:
-        // its content end, its outro, its mix-out anchors. A provisional result
-        // has none of those — [analyzeHead] drops them deliberately rather than
-        // answering confidently about a track it has only seen the opening of —
-        // so the plan falls back to a plain end-of-track window, and the marker
-        // would sit there and then jump backwards when the whole-track pass
-        // lands. That is the sliding marker this guard exists for, so the
-        // outgoing side still has to be finished.
-        //
-        // The incoming side is the opposite case. All the planner asks of it is
-        // tempo, confidence and where it is safe to cue in — which are exactly
-        // the fields a head pass measures, and it measures them over the same
-        // opening window the whole-track pass would. Refining will sharpen those
-        // numbers but not move them, so holding the marker back for it hid a
-        // window that was already correct. Since the incoming track is now
-        // routinely analysed from its opening long before it plays, that was
-        // most of the time the marker was missing.
-        val markable = !plan.blocked &&
-            plan.markerVisible &&
-            duration > 0L &&
-            analysisState.current == TrackAnalysisState.ANALYSED &&
-            analysisState.next in MEASURED_ENOUGH_TO_ENTER_ON &&
-            // Last, because it is the only one that can read the cache.
-            nextStreamReady(nextItem)
-        val markerVerdict = when {
-            markable -> "shown"
-            plan.blocked -> "hidden: plan blocked (${plan.reason})"
-            !plan.markerVisible -> "hidden: plan has no marker (${plan.reason})"
-            duration <= 0L -> "hidden: no duration"
-            analysisState.current != TrackAnalysisState.ANALYSED -> "hidden: current is ${analysisState.current}"
-            analysisState.next !in MEASURED_ENOUGH_TO_ENTER_ON -> "hidden: next is ${analysisState.next}"
-            else -> "hidden: next stream not ready"
-        }
-        if (markerVerdict != lastMarkerVerdict) {
-            lastMarkerVerdict = markerVerdict
-            Log.d(
-                TAG,
-                "marker ${currentItem.mediaId} \"${currentItem.mediaMetadata.title}\" -> " +
-                    "${nextItem.mediaId} \"${nextItem.mediaMetadata.title}\": $markerVerdict",
-            )
-        }
-        AppSettings.smartTransitionWindow.value = if (markable) {
-            TransitionWindow(
-                start = (plan.transitionStart * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
-                end = (plan.transitionEnd * 1000.0 / duration).toFloat().coerceIn(0f, 1f),
-            )
-        } else {
-            null
-        }
-
-        if (plan.blocked || markerOnly) return
-
-        val fade = plan.fadeMs
-        if (fade <= 0L) return
-
-        val transitionStartMs = (plan.transitionStart * 1000).roundToLong()
-        plannedTransition = currentItem.mediaId to transitionStartMs
-        val remaining = transitionStartMs - player.currentPosition
-        if (remaining <= MIX_PREFETCH_MS && currentAnalysis.isUsable && nextAnalysis.isUsable) {
-            prefetchMixWaves(
-                currentItem, nextItem, duration, nextDuration,
-                plan.transitionStart, plan.transitionEnd, plan.incomingCueTime,
-                plan.incomingPlaybackRate / plan.outgoingPlaybackRate.coerceAtLeast(0.01),
-            )
-        }
-        if (SleepTimer.afterTrack.value) {
-            // Automix would start blending into the next track here; the sleep
-            // timer means there is no next track, so run the same fade-out
-            // against silence instead — see [beginSleepFadeOut].
-            if (remaining > 0L) return
-            beginSleepFadeOut(fade)
-            return
-        }
-        holdAhead(player, duration)
-        // Same arm-ahead margin as the standard path, just measured against
-        // the plan's own start rather than a fixed offset from track end —
-        // an analyzed mix-out anchor can place that start well before the
-        // file actually ends.
-        //
-        // Plus, when the outgoing track is the one sped up, the beats that
-        // ramp takes: it has to be at the incoming tempo by the fade, so it
-        // starts that much earlier, from arming.
-        val beatMs = (plan.beatSeconds * 1000).roundToLong()
-        val rampMs = if (beatMs > 0L) rampStepsFor(plan.outgoingPlaybackRate) * beatMs else 0L
-        if (remaining > ARM_LEAD_MS + rampMs) return
-
-        begin(
-            fade,
-            endMs = (plan.transitionEnd * 1000).roundToLong(),
-            smart = true,
-            cueTimeMs = (plan.incomingCueTime * 1000).roundToLong(),
-            playbackRate = plan.incomingPlaybackRate,
-            outgoingRate = plan.outgoingPlaybackRate,
-            beatMs = beatMs,
-            renderStyle = renderFor(plan, advanced),
-            plan = plan,
-        )
+        // Loop mix only: there is no normal blend or plain crossfade fallback.
+        // A pair without a loop plan yet keeps waiting for analysis, lyrics or
+        // the stream, and is retried on the next tick.
+        return
     }
 
     private fun renderFor(plan: TransitionPlan, advanced: Boolean) = Render(
@@ -2879,7 +2766,7 @@ class CrossfadeController(
 
     /** The loop mix isn't happening after all: the pair takes the planner's blend instead. */
     private fun loopFallBack(reason: String) {
-        Log.d(TAG, "loop mix falls back to a blend: $reason")
+        Log.d(TAG, "loop mix stops and is planned again: $reason")
         loopPlanned = null
         loopRefusal = reason
         loopBail(reason, settle = false)
