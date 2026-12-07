@@ -423,6 +423,10 @@ class ExoPlaybackPlayer(
 
     internal fun automixLoopPortOf(target: ExoPlayer) = automixDspChains[target]?.transition?.loop
 
+    init {
+        com.metrolist.android.automix.AutomixUi.install()
+    }
+
     private val a2dpMonitor = BluetoothA2dpMonitor(this.context) { maybeRecoverAudioOutput(a2dpStateChanged = true) }
 
     private fun createPlayer(

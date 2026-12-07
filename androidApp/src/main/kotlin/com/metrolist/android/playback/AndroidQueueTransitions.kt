@@ -162,25 +162,6 @@ internal class AndroidQueueTransitions(
     fun observe(sleepTimer: SleepTimerController) {
         player.consumePreloadedNext = { consumePreloadedNext(player.currentPlaybackInstanceId) }
         if (automixOn()) automixController?.start()
-        scope.launch {
-            com.metrolist.android.bcmix.settings.AppSettings.smartTransitionWindow.collect { w ->
-                com.metrolist.shared.automix.AutoMixDebugState.mixWindow.value =
-                    w?.let { com.metrolist.shared.automix.AutoMixMixWindow(it.start, it.end) }
-            }
-        }
-        scope.launch {
-            while (true) {
-                val window = com.metrolist.android.bcmix.settings.AppSettings.smartTransitionWindow.value
-                com.metrolist.shared.automix.AutoMixDebugState.status.value = when {
-                    !automixOn() -> null
-                    window == null -> "Automix on · no loop mix window yet"
-                    else -> "Automix on · loop mix window %.0f%%–%.0f%% of the track".format(
-                        java.util.Locale.ROOT, window.start * 100, window.end * 100,
-                    )
-                }
-                delay(500)
-            }
-        }
 
         scope.launch {
             nextTrackPreloadTriggers(
