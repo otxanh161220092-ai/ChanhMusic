@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import dev.chrisbanes.haze.HazeState
 
 /**
  * The BitChord Automix UI, supplied by the Android app (its engine and settings live there).
@@ -21,7 +20,7 @@ object AutomixPlayerHooks {
     var scrubber: (@Composable (positionMs: Long, durationMs: Long, onScrub: (Long) -> Unit, onScrubFinished: () -> Unit, modifier: Modifier) -> Unit)? = null
 
     /** The mix view popup, drawn over the whole player. */
-    var mixPopup: (@Composable (hazeState: HazeState, modifier: Modifier) -> Unit)? = null
+    var mixPopup: (@Composable (modifier: Modifier) -> Unit)? = null
 
     /** The Automix options in the playback settings (spatial audio, bit-perfect, performance). */
     var settingsSection: (@Composable () -> Unit)? = null

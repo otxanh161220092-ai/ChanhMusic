@@ -36,7 +36,7 @@ object AutomixUi {
                 modifier = modifier,
             )
         }
-        AutomixPlayerHooks.mixPopup = { hazeState, modifier -> MixViewOverlay(hazeState = hazeState) }
+        AutomixPlayerHooks.mixPopup = { _ -> MixViewOverlay(hazeState = com.metrolist.android.bcmix.ui.HazeState()) }
         AutomixPlayerHooks.settingsSection = { AutomixSettingsSection() }
     }
 }
