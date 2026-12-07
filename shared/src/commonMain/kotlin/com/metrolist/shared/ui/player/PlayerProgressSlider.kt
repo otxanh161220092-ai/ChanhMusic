@@ -185,7 +185,6 @@ internal fun PlayerProgressSlider(
             modifier =
                 Modifier
                     .onSizeChanged { trackWidthPx = it.width }
-                    }
                     .then(if (blend) Modifier.playerControlBlend() else Modifier)
                     .semantics {
                         contentDescription = positionLabel
