@@ -393,6 +393,8 @@ class ExoPlaybackPlayer(
     private var audioOutputEnabled = true
     private var outputRecoveryState = AudioOutputRecoveryState()
     /** The player that is audible right now, for the bcmix automix controller. */
+    internal val automixAppContext: Context get() = context
+
     internal fun automixActivePlayer(): ExoPlayer = exo
 
     /** The idle player the automix controller loads the next track onto (created on first use). */
