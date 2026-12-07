@@ -106,6 +106,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -150,6 +151,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.automix.AutomixPlayerHooks
 import com.metrolist.shared.api.artwork.CanvasContentSource
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.constants.QueuePeekHeight
@@ -1089,6 +1091,11 @@ fun PlayerScreen(
                                 .fillMaxSize()
                                 .background(backgroundColor),
                     )
+
+                    // The Automix mix view, above everything the player draws.
+                    if (AutomixPlayerHooks.enabled()) {
+                        AutomixPlayerHooks.mixPopup?.invoke(Modifier.zIndex(100f))
+                    }
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
                         Box(
