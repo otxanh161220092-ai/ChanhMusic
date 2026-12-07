@@ -8,6 +8,7 @@ package com.metrolist.android.ui.theme
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.palette.graphics.Palette
+import com.materialkolor.score.Score
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.scale
 import coil3.ImageLoader
@@ -27,6 +28,18 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
+
+/** Ranked colours from a palette, scored like the source app's Theme.kt. */
+internal fun Palette.rankedColors(
+    desiredColorCount: Int,
+    fallbackColor: Int,
+): List<Int> =
+    Score.score(
+        swatches.associate { it.rgb to it.population },
+        desiredColorCount,
+        fallbackColor,
+        true,
+    )
 
 object PlayerColorExtractor {
     /** Mesh colours for the automix view: swatches by population, then ranked colours, up to six. */
