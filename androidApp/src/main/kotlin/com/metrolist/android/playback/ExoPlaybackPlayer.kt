@@ -373,6 +373,8 @@ class ExoPlaybackPlayer(
             .setUsage(C.USAGE_MEDIA)
             .build()
     private val silenceSupport = mutableMapOf<ExoPlayer, SilenceSkippingSupport>()
+    /** The automix DSP chain of each player (empty while Automix is off). */
+    internal val automixDspChains = WeakHashMap<ExoPlayer, com.metrolist.android.bcmix.audio.DspChain>()
     private val normalizationProcessors = WeakHashMap<ExoPlayer, NormalizationAudioProcessor>()
     private val audioTrackConfigurations = WeakHashMap<ExoPlayer, AudioTrackConfig>()
     private val playerInstanceIds = WeakHashMap<Player, Long>()
@@ -398,6 +400,7 @@ class ExoPlaybackPlayer(
         audioSessionId: Int = sharedAudioSessionId,
     ): ExoPlayer {
         val normalization = NormalizationAudioProcessor { it.normalizationGain() }
+        val bcDspChainHolder = arrayOfNulls<com.metrolist.android.bcmix.audio.DspChain>(1)
         lateinit var createdPlayer: ExoPlayer
         var routeObserved = false
         val silence =
@@ -406,9 +409,13 @@ class ExoPlaybackPlayer(
                 normalization,
                 sinkWrapper = { sink ->
                     if (Settings.shared.automixEnabled) {
+                        // One DSP chain per player: the automix transition reads its loop port
+                        // and filters from the chain of whichever player is audible.
+                        val chain = com.metrolist.android.bcmix.audio.DspChain()
+                        bcDspChainHolder[0] = chain
                         com.metrolist.android.bcmix.audio.PrecisionAudioSink(
                             delegate = sink,
-                            dspChain = com.metrolist.android.bcmix.audio.DspChain(),
+                            dspChain = chain,
                             enableFloatOutput = false,
                             isAudible = { true },
                         )
@@ -448,6 +455,7 @@ class ExoPlaybackPlayer(
                 setAudioSessionId(audioSessionId)
                 setHandleAudioBecomingNoisy(true)
                 normalizationProcessors[this] = normalization
+                bcDspChainHolder[0]?.let { automixDspChains[this] = it }
                 silenceSupport[this] = silence
                 silence.attach(this)
                 val player = this
