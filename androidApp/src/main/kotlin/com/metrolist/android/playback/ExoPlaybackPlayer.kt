@@ -404,6 +404,18 @@ class ExoPlaybackPlayer(
             SilenceSkippingSupport(
                 context,
                 normalization,
+                sinkWrapper = { sink ->
+                    if (Settings.shared.automixEnabled) {
+                        com.metrolist.android.bcmix.audio.PrecisionAudioSink(
+                            delegate = sink,
+                            dspChain = com.metrolist.android.bcmix.audio.DspChain(),
+                            enableFloatOutput = false,
+                            isAudible = { true },
+                        )
+                    } else {
+                        sink
+                    }
+                },
                 onAudioOutputEvent = { event, details ->
                     scope.launch {
                         recordPlaybackState(

@@ -450,6 +450,7 @@ class Settings(
     var sponsorBlockEnabled by preference(SponsorBlockEnabledKey, false)
     var skipSilence by preference(false)
     var skipSilenceInstant by preference(false)
+    var automixEnabled by preference(false)
     var keepPausedOnSongChange by preference(KeepPausedOnSongChangeKey, false)
     var autoSkipNextOnError by preference(false)
     var seekExtraSeconds by preference(false)

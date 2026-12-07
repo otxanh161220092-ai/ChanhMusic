@@ -46,6 +46,8 @@ internal class SilenceSkippingSupport(
     vararg extraProcessors: AudioProcessor,
     onAudioOutputEvent: ((String, Map<String, String>) -> Unit)? = null,
     onOutputSignal: (AudioOutputSignal) -> Unit = {},
+    /** Wraps the finished audio sink; the automix DSP stage goes in here. */
+    sinkWrapper: (AudioSink) -> AudioSink = { it },
 ) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val detector = SilenceDetectorAudioProcessor()
@@ -70,7 +72,7 @@ internal class SilenceSkippingSupport(
                 enableAudioOutputPlaybackParams: Boolean,
             ): AudioSink {
                 val equalizer = EqualizerAudioProcessor().also { this@SilenceSkippingSupport.equalizer = it }
-                return pitchSafeAudioSink(
+                return sinkWrapper(pitchSafeAudioSink(
                     context,
                     enableAudioOutputPlaybackParams,
                     playoutTracker.wrap(musicAudioProcessorChain(equalizer, *extraProcessors, detector)),
@@ -89,7 +91,7 @@ internal class SilenceSkippingSupport(
                             ),
                         )
                     },
-                )
+                ))
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
