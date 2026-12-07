@@ -59,6 +59,7 @@ import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,6 +100,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.metrolist.shared.automix.AutomixPlayerHooks
 import com.metrolist.shared.api.lyrics.LyricsUtils
 import com.metrolist.shared.cast.CastState
 import com.metrolist.shared.generated.resources.Res
@@ -1384,6 +1386,9 @@ internal fun LandscapePlayerContent(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .padding(vertical = 4.dp),
                                     )
+                                    if (AutomixPlayerHooks.enabled()) {
+                                        AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.width(12.dp))
