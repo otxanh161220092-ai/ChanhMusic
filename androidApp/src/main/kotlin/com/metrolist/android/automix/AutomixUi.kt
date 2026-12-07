@@ -24,7 +24,17 @@ import com.metrolist.shared.settings.Settings
 
 /** Connects the Automix UI from the source app to the shared player and settings. */
 object AutomixUi {
-    fun install() {
+    private var settingsReady = false
+
+    /** The source app's settings read SharedPreferences and need this before first use. */
+    fun ensureSettings(context: android.content.Context) {
+        if (settingsReady) return
+        AppSettings.init(context.applicationContext, com.metrolist.android.bcmix.auth.AuthStore())
+        settingsReady = true
+    }
+
+    fun install(context: android.content.Context) {
+        ensureSettings(context)
         AutomixPlayerHooks.enabled = { Settings.shared.automixEnabled }
         AutomixPlayerHooks.statusLine = { color -> BcAutomixStatus(color = color) }
         AutomixPlayerHooks.scrubber = { positionMs, durationMs, onScrub, onScrubFinished, modifier ->
@@ -44,6 +54,7 @@ object AutomixUi {
 /** The Automix options from the source app: spatial audio, bit-perfect output, performance. */
 @Composable
 private fun AutomixSettingsSection() {
+    AutomixUi.ensureSettings(androidx.compose.ui.platform.LocalContext.current)
     val spatial by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val bitPerfect by AppSettings.bitPerfectMode.collectAsStateWithLifecycle()
     val performance by AppSettings.automixPerformanceMode.collectAsStateWithLifecycle()
