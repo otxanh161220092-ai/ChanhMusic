@@ -401,7 +401,6 @@ class ExoPlaybackPlayer(
     }
 
     /** The player that is audible right now, for the bcmix automix controller. */
-    internal val automixAppContext: Context get() = context
 
     internal fun automixActivePlayer(): ExoPlayer = exo
 

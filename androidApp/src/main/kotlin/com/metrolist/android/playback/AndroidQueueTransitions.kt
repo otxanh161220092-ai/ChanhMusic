@@ -87,10 +87,7 @@ internal class AndroidQueueTransitions(
      */
     private val automixController: com.metrolist.android.bcmix.CrossfadeController? by lazy {
         val exoPlayer = player as? ExoPlaybackPlayer ?: return@lazy null
-        val analyzer = com.metrolist.android.bcmix.smart.TrackAnalyzer(
-            exoPlayer.automixAppContext,
-            com.metrolist.android.bcmix.AudioCache,
-        )
+        val analyzer = exoPlayer.automixAnalyzer
         com.metrolist.android.bcmix.CrossfadeController(
             scope = scope,
             active = { exoPlayer.automixActivePlayer() },
