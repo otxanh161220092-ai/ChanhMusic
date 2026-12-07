@@ -4343,7 +4343,7 @@ private class AutomixResolvingSource(private val context: Context) : androidx.me
             ?: throw java.io.IOException("automix: no stream resolver yet")
         val resource =
             kotlinx.coroutines.runBlocking {
-                resolver.resolveRemote(videoId, com.metrolist.shared.youtube.playback.ContentHints(), playbackAudioQuality())
+                resolver.resolveRemote(videoId, com.metrolist.innertubex.extraction.ContentHints(), playbackAudioQuality())
             }
         val source = buildDirectDataSourceFactory(context, resource, false, {}, {}).createDataSource()
         inner = source
