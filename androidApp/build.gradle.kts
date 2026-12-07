@@ -448,9 +448,45 @@ configurations
         exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
     }
 
+// ---- Automix (bcmix port): NewPipe Extractor stripped of its Utils class, as the source app wires it ----
+val newPipeExtractorRaw: Configuration by configurations.creating {
+    isTransitive = false
+    isCanBeConsumed = false
+}
+
+dependencies {
+    newPipeExtractorRaw("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
+}
+
+val newPipeExtractorStripped =
+    tasks.register<org.gradle.api.tasks.bundling.Jar>("stripNewPipeExtractorUtils") {
+        archiveFileName.set("NewPipeExtractor-v0.26.3-noutils.jar")
+        destinationDirectory.set(layout.buildDirectory.dir("stripped-libs"))
+        from(provider { newPipeExtractorRaw.map { zipTree(it) } }) {
+            exclude("org/schabi/newpipe/extractor/utils/Utils.class")
+            exclude("org/schabi/newpipe/extractor/utils/Utils\$*.class")
+        }
+    }
+
 dependencies {
     // Fork additions: liquid-glass tab bar and SF-style icons.
     implementation("io.github.kyant0:backdrop:2.0.0")
+    // ---- Automix (bcmix port) ----
+    implementation(files(newPipeExtractorStripped))
+    implementation("com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996")
+    implementation("org.jsoup:jsoup:1.22.2")
+    implementation("org.mozilla:rhino:1.8.1")
+    implementation("org.mozilla:rhino-engine:1.8.1")
+    implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    implementation(libs.protobuf.javalite)
+    implementation("com.google.protobuf:protobuf-kotlin-lite:4.37.0-RC3")
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.client.encoding)
+    implementation(libs.ktor.serialization.json)
+    implementation(libs.kotlinx.serialization.json)
     implementation("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols:sfsymbols-android:1.1.1") {
         isTransitive = false
     }
