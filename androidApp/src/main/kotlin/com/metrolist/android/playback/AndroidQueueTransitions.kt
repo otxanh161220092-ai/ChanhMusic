@@ -81,8 +81,26 @@ internal class AndroidQueueTransitions(
     private var cacheQueueSessionId: Long? = null
     private var preCacheJob: Job? = null
 
+    /**
+     * The bcmix loop-mix engine (Automix). Only exists while the Automix setting is on
+     * and the player is the ExoPlayer one. The audible-player handoff is not wired yet.
+     */
+    private val automixController: com.metrolist.android.bcmix.CrossfadeController? by lazy {
+        val exoPlayer = player as? ExoPlaybackPlayer ?: return@lazy null
+        com.metrolist.android.bcmix.CrossfadeController(
+            scope = scope,
+            active = { exoPlayer.automixActivePlayer() },
+            standby = { exoPlayer.automixStandbyPlayer() },
+            onHandoff = { _, _ -> },
+            loopPortOf = { exoPlayer.automixLoopPortOf(it) },
+        )
+    }
+
+    private fun automixOn(): Boolean = Settings.shared.automixEnabled && player is ExoPlaybackPlayer
+
     fun observe(sleepTimer: SleepTimerController) {
         player.consumePreloadedNext = { consumePreloadedNext(player.currentPlaybackInstanceId) }
+        if (automixOn()) automixController?.start()
 
         scope.launch {
             nextTrackPreloadTriggers(
@@ -363,6 +381,8 @@ internal class AndroidQueueTransitions(
     }
 
     fun startAndroidCrossfade() {
+        // Automix (loop mix) replaces the crossfade while it is on.
+        if (automixOn()) return
         if (AndroidDeviceConnect.manager.remote.isActive || AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val token = nextTrackPreloadToken ?: return
         val resource = nextTrackPreloadResource ?: return

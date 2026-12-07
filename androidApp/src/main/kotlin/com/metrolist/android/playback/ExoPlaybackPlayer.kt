@@ -392,6 +392,16 @@ class ExoPlaybackPlayer(
     private val progressWatchdog = PlaybackProgressWatchdog()
     private var audioOutputEnabled = true
     private var outputRecoveryState = AudioOutputRecoveryState()
+    /** The player that is audible right now, for the bcmix automix controller. */
+    internal fun automixActivePlayer(): ExoPlayer = exo
+
+    /** The idle player the automix controller loads the next track onto (created on first use). */
+    private var automixSpare: ExoPlayer? = null
+    internal fun automixStandbyPlayer(): ExoPlayer = automixSpare ?: createPlayer().also { automixSpare = it }
+
+    /** The loop-mix port of a player's transition DSP stage, if it has one. */
+    internal fun automixLoopPortOf(target: ExoPlayer) = automixDspChains[target]?.transition?.loop
+
     private val a2dpMonitor = BluetoothA2dpMonitor(this.context) { maybeRecoverAudioOutput(a2dpStateChanged = true) }
 
     private fun createPlayer(
