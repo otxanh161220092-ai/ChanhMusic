@@ -425,6 +425,11 @@ class ExoPlaybackPlayer(
 
     init {
         com.metrolist.android.automix.AutomixUi.install(context)
+        // The analyser reads each track's audio through this: it resolves the video id
+        // the same way playback does, so the analysed bytes are the played stream.
+        com.metrolist.android.bcmix.AudioCache.setUpstream(
+            androidx.media3.datasource.DataSource.Factory { AutomixResolvingSource(context) },
+        )
     }
 
     private val a2dpMonitor = BluetoothA2dpMonitor(this.context) { maybeRecoverAudioOutput(a2dpStateChanged = true) }
@@ -4318,3 +4323,39 @@ internal fun Throwable.media3PlaybackFailureCategory(): PlaybackFailureCategory 
 
             else -> PlaybackFailureClassifier.fromThrowable(this)
         }
+
+
+/**
+ * The automix analyser's upstream: a `v=` uri is resolved to a stream by the same resolver
+ * playback uses, then read over HTTP. Without it the analyser never starts.
+ */
+private class AutomixResolvingSource(private val context: Context) : androidx.media3.datasource.DataSource {
+    private var inner: androidx.media3.datasource.DataSource? = null
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+        inner?.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+        val videoId = dataSpec.key ?: dataSpec.uri.getQueryParameter("v")
+            ?: throw java.io.IOException("automix: no video id in ${dataSpec.uri}")
+        val resolver = com.metrolist.shared.state.GlobalYouTubeRepository.streamResolver
+            ?: throw java.io.IOException("automix: no stream resolver yet")
+        val resource =
+            kotlinx.coroutines.runBlocking {
+                resolver.resolveRemote(videoId, com.metrolist.shared.youtube.playback.ContentHints(), playbackAudioQuality())
+            }
+        val source = buildDirectDataSourceFactory(context, resource, false, {}, {}).createDataSource()
+        inner = source
+        return source.open(dataSpec.buildUpon().setUri(android.net.Uri.parse(resource.url)).build())
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = inner?.read(buffer, offset, length) ?: -1
+
+    override fun getUri(): android.net.Uri? = inner?.uri
+
+    override fun close() {
+        inner?.close()
+        inner = null
+    }
+}
