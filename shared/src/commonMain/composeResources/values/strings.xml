@@ -5558,4 +5558,6 @@
     <string name="bc_mixing">Mixing</string>
     <string name="bc_waiting">waiting</string>
     <string name="cached_song_partial">Partial</string>
+    <string name="automix">Automix</string>
+    <string name="automix_desc">Mix songs with a loop mix, from the beat grid and lyrics</string>
 </resources>

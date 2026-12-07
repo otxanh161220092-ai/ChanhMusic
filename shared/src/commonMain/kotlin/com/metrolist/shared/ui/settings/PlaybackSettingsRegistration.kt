@@ -250,6 +250,15 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                 settings.crossfadeEnabled = it
                 host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
             }
+            switch(
+                id = "automix",
+                title = stringResource(Res.string.automix),
+                description = stringResource(Res.string.automix_desc),
+                checked = settings.automixEnabled,
+            ) {
+                settings.automixEnabled = it
+                host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
+            }
             inlineSlider(
                 id = "crossfadeDuration",
                 title = stringResource(Res.string.crossfade_duration),
