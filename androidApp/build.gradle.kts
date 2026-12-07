@@ -252,6 +252,14 @@ android {
     }
 
     defaultConfig {
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++17")
+            }
+        }
         applicationId = System.getenv("METROLIST_APPLICATION_ID") ?: "com.metrolist.music"
         minSdk = 24
         targetSdk = 37
@@ -286,6 +294,12 @@ android {
         releaseConfig.storePassword = storePassword
         releaseConfig.keyAlias = keyAliasName
         releaseConfig.keyPassword = keyPasswordVal
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/bcmix/CMakeLists.txt")
+        }
     }
 
     buildTypes {
