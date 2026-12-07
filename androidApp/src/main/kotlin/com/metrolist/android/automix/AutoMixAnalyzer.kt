@@ -22,6 +22,7 @@ import java.io.File
 object AutoMixAnalyzer {
     private const val MODEL_ASSET = "automix/beat_this_final0_q8.onnx"
     private const val MODEL_FILE = "beat_this_final0_q8.onnx"
+    private const val MAX_DECODE_SECONDS = 360.0
 
     private val mutex = Mutex()
     private var appContext: Context? = null
@@ -41,7 +42,8 @@ object AutoMixAnalyzer {
             mutex.withLock {
                 if (cache.containsKey(key)) return@withLock cache[key]
                 val grid = runCatching {
-                    val pcm = AndroidPcmDecoder.decodeMono22050(url, headers) ?: return@runCatching null
+                    // Decode up to MAX_DECODE_SECONDS so the fade point near the end of longer songs is covered.
+                    val pcm = AndroidPcmDecoder.decodeMono22050(url, headers, MAX_DECODE_SECONDS) ?: return@runCatching null
                     analyzeBeatGrid(pcm, ensureRunner(context))
                 }.getOrNull()
                 cache[key] = grid

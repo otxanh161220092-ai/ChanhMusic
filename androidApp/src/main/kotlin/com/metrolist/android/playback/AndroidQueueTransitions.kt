@@ -515,32 +515,60 @@ internal class AndroidQueueTransitions(
         return if (automixIncomingId == incoming.id && automixOutgoingId == outgoingId) plan else null
     }
 
-    /** Analyses both tracks in the background and publishes the plan for the debug line and the mix. */
+    /**
+     * Analyses the current and the next track in the background, then builds the mix plan.
+     * Every step publishes its state, so the debug line always shows where it stopped.
+     */
     private fun scheduleAutoMixPlan(outgoingSong: SongItem?, incoming: SongItem, incomingResource: PlaybackResource) {
         automixPlan = null
         automixOutgoingId = outgoingSong?.id
         automixIncomingId = incoming.id
-        val outgoingResource = player.currentPlaybackResource.value ?: return
-        val outgoingDurationSec = player.duration.value / 1000.0
-        scope.launch(Dispatchers.Default) {
-            AutoMixDebugState.publish(AutoMixDebugInfo("analysing", null, null, null, false, null, null))
-            val outGrid = AutoMixAnalyzer.gridFor(outgoingResource.videoId, outgoingResource.url, outgoingResource.headers)
-            val inGrid = AutoMixAnalyzer.gridFor(incomingResource.videoId, incomingResource.url, incomingResource.headers)
-            if (automixIncomingId != incoming.id) return@launch
-            val plan = if (outGrid != null && inGrid != null) buildAutoMixPlan(outGrid, outgoingDurationSec, inGrid) else null
-            automixPlan = plan
-            AutoMixDebugState.publish(
-                AutoMixDebugInfo(
-                    stateLabel = if (plan != null) "ready" else "no plan, normal crossfade",
-                    outgoingBpm = outGrid?.bpm,
-                    incomingBpm = inGrid?.bpm,
-                    targetBpm = plan?.targetBpm,
-                    syncEnabled = plan?.syncEnabled ?: false,
-                    mixStartSec = plan?.fadeStartSec,
-                    mixEndSec = plan?.fadeEndSec,
-                ),
-            )
+        val outgoingResource = player.currentPlaybackResource.value
+        val outgoingDurationMs = player.duration.value
+        if (outgoingResource == null || outgoingDurationMs <= 0L) {
+            publishAutoMix("waiting for current track", null, null, null)
+            return
         }
+        val outgoingDurationSec = outgoingDurationMs / 1000.0
+        val incomingId = incoming.id
+        scope.launch(Dispatchers.Default) {
+            publishAutoMix("analysing current track", null, null, null)
+            val outGrid = AutoMixAnalyzer.gridFor(outgoingResource.videoId, outgoingResource.url, outgoingResource.headers)
+            if (automixIncomingId != incomingId) return@launch
+            publishAutoMix("analysing next track", outGrid, null, null)
+            val inGrid = AutoMixAnalyzer.gridFor(incomingResource.videoId, incomingResource.url, incomingResource.headers)
+            if (automixIncomingId != incomingId) return@launch
+            val plan =
+                if (outGrid != null && inGrid != null) buildAutoMixPlan(outGrid, outgoingDurationSec, inGrid) else null
+            automixPlan = plan
+            val label =
+                when {
+                    plan != null -> "ready"
+                    outGrid == null -> "current track analysis failed"
+                    inGrid == null -> "next track analysis failed"
+                    else -> "no downbeat for the fade, normal crossfade"
+                }
+            publishAutoMix(label, outGrid, inGrid, plan)
+        }
+    }
+
+    private fun publishAutoMix(
+        label: String,
+        outGrid: com.metrolist.shared.automix.BeatGrid?,
+        inGrid: com.metrolist.shared.automix.BeatGrid?,
+        plan: AutoMixPlan?,
+    ) {
+        AutoMixDebugState.publish(
+            AutoMixDebugInfo(
+                stateLabel = label,
+                outgoingBpm = outGrid?.bpm,
+                incomingBpm = inGrid?.bpm,
+                targetBpm = plan?.targetBpm,
+                syncEnabled = plan?.syncEnabled ?: false,
+                mixStartSec = plan?.fadeStartSec,
+                mixEndSec = plan?.fadeEndSec,
+            ),
+        )
     }
 
     fun cancelAndroidCrossfade() {
