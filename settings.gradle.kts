@@ -41,6 +41,7 @@ dependencyResolutionManagement {
                 includeGroup("com.github.MetrolistGroup.innertubex")
                 includeGroup("com.github.MetrolistGroup.quackjs")
                 includeGroup("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols")
+                includeGroup("com.github.TeamNewPipe")
             }
         }
         maven { setUrl("https://maven.aliyun.com/repository/public") }
