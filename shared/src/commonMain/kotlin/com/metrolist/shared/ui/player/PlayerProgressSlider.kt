@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -26,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.automix.AutoMixDebugState
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.cd_playback_position
 import com.metrolist.shared.generated.resources.live
@@ -67,6 +72,8 @@ internal fun PlayerProgressSlider(
     blend: Boolean = false,
 ) {
     val active = LocalPlayerContentActive.current
+    val automixWindow by AutoMixDebugState.mixWindow.collectAsState()
+    val automixStatus by AutoMixDebugState.status.collectAsState()
     val positionActive = LocalPlayerPositionActive.current
     var trackWidthPx by remember { mutableIntStateOf(0) }
     val progressWidthPx = trackWidthPx
@@ -157,6 +164,16 @@ internal fun PlayerProgressSlider(
             modifier =
                 Modifier
                     .onSizeChanged { trackWidthPx = it.width }
+                    .drawWithContent {
+                        drawContent()
+                        automixWindow?.let { w ->
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.35f),
+                                topLeft = Offset(size.width * w.start, 0f),
+                                size = Size(size.width * (w.end - w.start), size.height),
+                            )
+                        }
+                    }
                     .then(if (blend) Modifier.playerControlBlend() else Modifier)
                     .semantics {
                         contentDescription = positionLabel
@@ -222,6 +239,14 @@ internal fun PlayerProgressSlider(
                         disabledInactiveTrackColor = inactive,
                     )
                 },
+        )
+    }
+
+    automixStatus?.let { line ->
+        Text(
+            text = line,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         )
     }
 
