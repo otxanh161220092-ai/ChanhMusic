@@ -91,7 +91,7 @@ internal class AndroidQueueTransitions(
             scope = scope,
             active = { exoPlayer.automixActivePlayer() },
             standby = { exoPlayer.automixStandbyPlayer() },
-            onHandoff = { _, _ -> },
+            onHandoff = { outgoing, incoming -> exoPlayer.automixAdopt(outgoing, incoming) },
             loopPortOf = { exoPlayer.automixLoopPortOf(it) },
         )
     }

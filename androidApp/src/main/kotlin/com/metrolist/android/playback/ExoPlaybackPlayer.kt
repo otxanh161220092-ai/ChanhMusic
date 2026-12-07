@@ -400,6 +400,18 @@ class ExoPlaybackPlayer(
     internal fun automixStandbyPlayer(): ExoPlayer = automixSpare ?: createPlayer().also { automixSpare = it }
 
     /** The loop-mix port of a player's transition DSP stage, if it has one. */
+    /**
+     * Moves the audible session onto the player that has just started the incoming
+     * track: listeners follow it, and the outgoing player becomes the spare.
+     */
+    internal fun automixAdopt(outgoing: ExoPlayer, incoming: ExoPlayer) {
+        detachPlayerListeners(outgoing)
+        exo = incoming
+        attachPlayerListeners(incoming)
+        automixSpare = outgoing
+        _playbackState.value = incoming.playbackState
+    }
+
     internal fun automixLoopPortOf(target: ExoPlayer) = automixDspChains[target]?.transition?.loop
 
     private val a2dpMonitor = BluetoothA2dpMonitor(this.context) { maybeRecoverAudioOutput(a2dpStateChanged = true) }
