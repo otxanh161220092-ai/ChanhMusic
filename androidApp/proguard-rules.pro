@@ -19,3 +19,11 @@
 
 # ScrobbleManager uses coroutine lambdas that R8 may strip as unreachable.
 -keep class com.metrolist.shared.scrobble.ScrobbleManager$** { *; }
+
+# ONNX Runtime calls back into its Java classes through JNI (constructors, fields), so R8 must keep them (automix beat analysis).
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
+# Rhino ships a JSR-223 script engine that references javax.script, which Android does not provide.
+-dontwarn javax.script.**
+-dontwarn org.mozilla.javascript.engine.**
