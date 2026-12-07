@@ -27,3 +27,6 @@
 # Rhino ships a JSR-223 script engine that references javax.script, which Android does not provide.
 -dontwarn javax.script.**
 -dontwarn org.mozilla.javascript.engine.**
+
+# Rhino (NewPipe JS engine) references java.beans, which Android does not ship.
+-dontwarn java.beans.**
