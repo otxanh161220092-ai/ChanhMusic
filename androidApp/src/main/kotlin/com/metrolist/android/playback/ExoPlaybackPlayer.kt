@@ -392,6 +392,14 @@ class ExoPlaybackPlayer(
     private val progressWatchdog = PlaybackProgressWatchdog()
     private var audioOutputEnabled = true
     private var outputRecoveryState = AudioOutputRecoveryState()
+    /** The bcmix analyser: beat grid and vocal mask per track, from its own audio cache. */
+    internal val automixAnalyzer by lazy {
+        com.metrolist.android.bcmix.smart.TrackAnalyzer(
+            context,
+            com.metrolist.android.bcmix.AudioCache.also { it.init(context) },
+        )
+    }
+
     /** The player that is audible right now, for the bcmix automix controller. */
     internal val automixAppContext: Context get() = context
 
