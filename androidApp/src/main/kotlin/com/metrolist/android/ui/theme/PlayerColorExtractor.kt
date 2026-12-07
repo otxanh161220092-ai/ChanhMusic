@@ -28,6 +28,19 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 object PlayerColorExtractor {
+    /** Mesh colours for the automix view: swatches by population, then ranked colours, up to six. */
+    fun extractMeshColors(
+        palette: Palette,
+        fallbackColor: Int,
+    ): List<Color> {
+        val colors =
+            (palette.swatches.sortedByDescending { it.population }.map { it.rgb } + palette.rankedColors(6, fallbackColor).toList())
+                .map { Color(it) }
+                .distinct()
+                .take(6)
+        return colors.ifEmpty { listOf(Color(fallbackColor)) }
+    }
+
     private val paletteMutex = Mutex()
     private val palettes = linkedMapOf<String, Map<Int, Int>>()
 
