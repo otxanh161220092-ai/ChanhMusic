@@ -1392,9 +1392,6 @@ internal fun LandscapePlayerContent(
                                     if (AutomixPlayerHooks.enabled()) {
                                         AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
                                     }
-                                    if (AutomixPlayerHooks.enabled()) {
-                                        AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
-                                    }
                                 }
 
                                 Spacer(modifier = Modifier.width(12.dp))
