@@ -14,7 +14,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
-import com.metrolist.music.R
+import com.metrolist.android.R
 import com.metrolist.android.bcmix.data.TrackLog
 import com.metrolist.android.bcmix.smart.AutomixAnalysisSource
 import androidx.media3.common.C

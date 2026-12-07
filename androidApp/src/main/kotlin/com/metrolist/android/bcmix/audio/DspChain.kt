@@ -1,7 +1,7 @@
 package com.metrolist.android.bcmix.audio
 
 import android.util.Log
-import com.metrolist.music.BuildConfig
+import com.metrolist.android.BuildConfig
 import com.metrolist.android.bcmix.EqualizerProcessor
 import com.metrolist.android.bcmix.LoudnessProcessor
 import com.metrolist.android.bcmix.SpatialAudioProcessor

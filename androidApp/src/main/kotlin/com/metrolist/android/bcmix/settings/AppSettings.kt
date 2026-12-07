@@ -7,7 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.media3.common.Player
-import com.metrolist.music.BuildConfig
+import com.metrolist.android.BuildConfig
 import com.metrolist.android.bcmix.auth.AuthStore
 import com.metrolist.android.bcmix.data.lyrics.LyricsSource
 import com.metrolist.android.bcmix.data.sources.SourceKind

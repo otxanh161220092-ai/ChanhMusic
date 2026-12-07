@@ -12,12 +12,12 @@ import coil3.Image
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.metrolist.music.R
+import com.metrolist.android.R
 import com.metrolist.android.bcmix.settings.AppSettings
 import com.metrolist.android.bcmix.settings.MixBlend
 import com.metrolist.android.bcmix.settings.MixTransitionView
 import com.metrolist.android.bcmix.settings.SmartAnalysis
-import com.metrolist.music.ui.theme.PlayerColorExtractor
+import com.metrolist.android.ui.theme.PlayerColorExtractor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 

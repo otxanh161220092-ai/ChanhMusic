@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.metrolist.music.BuildConfig
+import com.metrolist.android.BuildConfig
 import com.metrolist.android.bcmix.data.Http
 import com.metrolist.android.bcmix.data.TrackLog
 import kotlinx.coroutines.CancellationException

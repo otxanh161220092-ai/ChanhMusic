@@ -10,7 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.metrolist.music.R
+import com.metrolist.android.R
 import com.metrolist.android.bcmix.data.model.Song
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -217,7 +217,7 @@ class DownloadService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(com.metrolist.music.R.drawable.ic_launcher_foreground)
+            .setSmallIcon(com.metrolist.android.R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(text)
             // Indeterminate until something has a length to measure against.
