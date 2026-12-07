@@ -45,8 +45,8 @@ object LoopMix {
     /** The longest loop, in each song's own bars; shorter ones are tried when no 4 clean bars exist. */
     const val LOOP_BARS = 4
 
-    /** Loop lengths tried, longest first: a 1-bar instrumental loop beats a 4-bar one with a word in it. */
-    private val LOOP_LENGTHS = intArrayOf(4, 2, 1)
+    /** Loop lengths tried, longest first (bars: 16, 8, 4, 2, 1). Not capped at the old 6-second crossfade window. */
+    private val LOOP_LENGTHS = intArrayOf(16, 8, 4, 2, 1)
 
     /** Bars the incoming loop takes to come in at the outgoing tempo. */
     const val ENTER_BARS = 4
