@@ -7,6 +7,7 @@ package com.metrolist.android.ui.theme
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.palette.graphics.Palette
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.scale
 import coil3.ImageLoader
