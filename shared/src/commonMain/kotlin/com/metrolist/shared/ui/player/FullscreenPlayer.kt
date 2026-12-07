@@ -49,6 +49,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -94,6 +95,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.metrolist.shared.automix.AutomixPlayerHooks
 import com.metrolist.shared.api.lyrics.LyricsUtils
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.album_art
@@ -500,6 +502,9 @@ private fun FullscreenControlsOverlay(
                             color = Color.White.copy(alpha = 0.7f),
                             iterations = 0,
                         )
+                        if (AutomixPlayerHooks.enabled()) {
+                            AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
+                        }
                     }
                 }
 

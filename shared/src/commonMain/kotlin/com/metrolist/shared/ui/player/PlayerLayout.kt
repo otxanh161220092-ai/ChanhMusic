@@ -496,6 +496,9 @@ internal fun TabletPlayerContent(
                                         .clip(RoundedCornerShape(10.dp))
                                         .padding(vertical = 4.dp),
                             )
+                            if (AutomixPlayerHooks.enabled()) {
+                                AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
+                            }
 
                             Spacer(modifier = Modifier.height(12.dp))
                             PlayerLikeShareButtons(
@@ -1386,6 +1389,9 @@ internal fun LandscapePlayerContent(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .padding(vertical = 4.dp),
                                     )
+                                    if (AutomixPlayerHooks.enabled()) {
+                                        AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
+                                    }
                                     if (AutomixPlayerHooks.enabled()) {
                                         AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
                                     }

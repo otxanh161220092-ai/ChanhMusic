@@ -81,6 +81,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1599,6 +1600,9 @@ fun PlayerScreen(
                                                                 },
                                                             ),
                                                 )
+                                                if (AutomixPlayerHooks.enabled()) {
+                                                    AutomixPlayerHooks.statusLine?.invoke(LocalContentColor.current.copy(alpha = 0.6f))
+                                                }
                                             }
                                         }
                                     }
