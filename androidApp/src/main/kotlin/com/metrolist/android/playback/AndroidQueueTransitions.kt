@@ -2,6 +2,7 @@ package com.metrolist.android.playback
 
 import android.os.SystemClock
 import androidx.compose.runtime.snapshotFlow
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.listentogether.AndroidListenTogetherManager
@@ -53,6 +54,7 @@ internal class AndroidQueueTransitions(
     companion object {
         private const val TAG = "MusicService"
         private const val NEXT_RENDER_WAIT_TIMEOUT_MS = 5_000L
+        private const val AUTOMIX_LYRICS_TIMEOUT_MS = 8_000L
     }
 
     private var nextTrackPreloadJob: Job? = null
@@ -104,8 +106,56 @@ internal class AndroidQueueTransitions(
             standby = { exoPlayer.automixStandbyPlayer() },
             onHandoff = { outgoing, incoming -> exoPlayer.automixAdopt(outgoing, incoming) },
             loopPortOf = { exoPlayer.automixLoopPortOf(it) },
+            loopRegion = { item, durationMs, from, to, rate ->
+                analyzer.loopRegion(
+                    item.mediaId,
+                    automixUri(item.mediaId),
+                    durationMs / 1000.0,
+                    from,
+                    to,
+                    rate,
+                )
+            },
+            mixWaveform = { item, durationMs, from, to, bins ->
+                analyzer.mixWaveform(
+                    item.mediaId,
+                    automixUri(item.mediaId),
+                    durationMs / 1000.0,
+                    from,
+                    to,
+                    bins,
+                )
+            },
+            syncedLines = { item, durationMs ->
+                if (!com.metrolist.android.bcmix.settings.AppSettings.syncedLyrics.value) {
+                    null
+                } else {
+                    kotlinx.coroutines.withTimeoutOrNull(AUTOMIX_LYRICS_TIMEOUT_MS) {
+                        com.metrolist.android.bcmix.data.lyrics.LyricsRepository.lyrics(
+                            videoId = item.mediaId,
+                            title = item.mediaMetadata.title?.toString().orEmpty(),
+                            artist = item.mediaMetadata.artist?.toString().orEmpty(),
+                            durationMs = durationMs,
+                            sources = com.metrolist.android.bcmix.settings.AppSettings.lyricsSources.value,
+                            order = com.metrolist.android.bcmix.settings.AppSettings.lyricsSourceOrder.value,
+                        )?.lines?.map { line ->
+                            com.metrolist.android.bcmix.compat.LyricLine(
+                                timeMs = line.timeMs,
+                                text = line.text,
+                                words = line.words.map { w ->
+                                    com.metrolist.android.bcmix.compat.LyricWord(w.startMs, w.endMs, w.text)
+                                },
+                                sungUntilMs = line.sungUntilMs,
+                            )
+                        }
+                    }
+                }
+            },
         )
     }
+
+    private fun automixUri(mediaId: String): android.net.Uri =
+        android.net.Uri.parse("https://www.youtube.com/watch").buildUpon().appendQueryParameter("v", mediaId).build()
 
     private fun automixOn(): Boolean = Settings.shared.automixEnabled && player is ExoPlaybackPlayer
 
