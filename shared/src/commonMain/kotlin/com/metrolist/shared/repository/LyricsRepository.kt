@@ -45,6 +45,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
@@ -881,6 +882,7 @@ class LyricsRepository(
         onDictionaryPreparation: suspend () -> Unit = {},
         onTranslationProgress: suspend (LyricsTranslationProgress) -> Unit = {},
         onTranslationFailure: suspend (LyricsTranslationFailure) -> Unit = {},
+        title: String = "",
     ): List<LyricsEntry> {
         if (entries.isEmpty()) return entries
         val targetLanguage = lyricsTranslationTargetLanguage()
@@ -991,6 +993,7 @@ class LyricsRepository(
                             try {
                                 translateAndCache(
                                     videoId = videoId,
+                                    title = title,
                                     sourceLines = translationLines,
                                     sourceWordsPerLine = sourceWordsPerLine,
                                     targetLanguage = targetLanguage,
@@ -1027,6 +1030,7 @@ class LyricsRepository(
                         }
                     }
                 }
+            aiResult?.translatedTitle?.let { translatedTitles.value = videoId to it }
             if (aiResult != null) {
                 val needsDictionaryForAlignment =
                     needsDictionaryForAiAlignment(
@@ -1263,8 +1267,37 @@ class LyricsRepository(
         return host == "localhost" || host == "::1" || host == "[::1]" || host.startsWith("127.")
     }
 
+    /** (videoId, translated song title) for the song whose title was translated with its lyrics. */
+    val translatedTitles = MutableStateFlow<Pair<String, String>?>(null)
+
+    private suspend fun translatedTitleFor(
+        title: String,
+        targetLanguage: String,
+        translationStyle: String,
+    ): String? {
+        if (title.isBlank() || translationStyle == "Romanized") return null
+        val provider = Settings.shared.lyricsAiProvider
+        val (apiKey, baseUrl) = Settings.shared.lyricsAiCredentials(provider)
+        return retryLyricsTranslation {
+            lyricsTranslationClient.translateLyricsLines(
+                lines = listOf(title),
+                provider = provider,
+                targetLanguage = targetLanguage,
+                mode = translationStyle,
+                apiKey = apiKey,
+                baseUrl = baseUrl,
+                model = Settings.shared.lyricsAiModel,
+                systemPrompt = Settings.shared.lyricsAiSystemPrompt,
+                deepLApiKey = Settings.shared.lyricsDeepLApiKey,
+                deepLFormality = Settings.shared.lyricsDeepLFormality,
+                preserveTargetLanguage = true,
+            )
+        }.getOrNull()?.translatedLines?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     private suspend fun translateAndCache(
         videoId: String,
+        title: String,
         sourceLines: List<String>,
         sourceWordsPerLine: List<List<String>?>,
         targetLanguage: String,
@@ -1343,7 +1376,7 @@ class LyricsRepository(
         }
 
         onTranslationProgress(selected)
-        val aiResult =
+        val lyricsResult =
             retryLyricsTranslation {
                 lyricsTranslationClient
                     .translateLyricsLines(
@@ -1366,6 +1399,7 @@ class LyricsRepository(
                 return null
             }
         onTranslationProgress(emptyList())
+        val aiResult = lyricsResult.copy(translatedTitle = translatedTitleFor(title, targetLanguage, translationStyle))
         if (!detectPerLine) {
             updateTranslationCache(videoId, aiResult, targetLanguage, translationStyle, sourceHash, configKey, notNeeded = false)
             return aiResult
@@ -1377,6 +1411,7 @@ class LyricsRepository(
         val positions = selected.withIndex().associate { it.value to it.index }
         val aligned =
             LyricsAiResult(
+                translatedTitle = aiResult.translatedTitle,
                 translatedLines =
                     aiResult.translatedLines?.let { lines ->
                         sourceLines.mapIndexed { index, source -> positions[index]?.let { lines[it] } ?: source }
@@ -1412,6 +1447,7 @@ class LyricsRepository(
                 SYNCED_TRANSLATION_PREFIX +
                     buildJsonObject {
                         put("lines", JsonArray((result.translatedLines ?: emptyList()).map { JsonPrimitive(it) }))
+                        result.translatedTitle?.let { put("translatedTitle", JsonPrimitive(it)) }
                         if (!result.romanizedLines.isNullOrEmpty()) {
                             put("romanizedLines", JsonArray(result.romanizedLines.map { JsonPrimitive(it) }))
                         }
@@ -1533,6 +1569,7 @@ class LyricsRepository(
                         translatedLines = lines,
                         romanizedLines = romanized,
                         romanizedWordsPerLine = romanizedWords,
+                        translatedTitle = obj["translatedTitle"]?.jsonPrimitive?.contentOrNull,
                     )
                 }.getOrNull()
             }

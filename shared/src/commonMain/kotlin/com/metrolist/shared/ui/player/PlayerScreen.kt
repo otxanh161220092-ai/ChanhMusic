@@ -502,7 +502,11 @@ fun PlayerScreen(
         viewModel.uiState.map { it.adjacentArtworkUrls() }.distinctUntilChanged()
     }.collectAsState(viewModel.uiState.value.adjacentArtworkUrls())
     val trackPresentation = rememberPlayerTrackPresentation(currentSongs, artworkRequestSize, artworkPrefetchUrls, isScreenVisible)
-    val currentSong = trackPresentation.song
+    // The song title shows its translation when the lyrics were translated with it.
+    val currentSong =
+        trackPresentation.song?.let { song ->
+            uiState.translatedTitle?.takeIf { it.first == song.id }?.let { song.copy(title = it.second) } ?: song
+        }
     val repeatMode = uiState.repeatMode
     val isShuffleOn = uiState.isShuffleOn
     val duration = if (currentSong?.id == uiState.currentSong?.id) uiState.duration else currentSong?.duration ?: 0L

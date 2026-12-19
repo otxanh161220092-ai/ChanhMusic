@@ -219,6 +219,11 @@ class PlayerViewModel(
     private val canvasPreloader = CanvasPreloader(viewModelScope, ::preloadCanvas)
 
     init {
+        viewModelScope.launch {
+            lyricsRepository.translatedTitles.collect { translated ->
+                _uiState.value = _uiState.value.copy(translatedTitle = translated)
+            }
+        }
         platform.onMemoryPressure {
             gradientColorsCache.clear()
             canvasPreloader.clear()
@@ -1919,6 +1924,7 @@ class PlayerViewModel(
                         _uiState.value = _uiState.value.copy(lyricsTranslationProgress = progress)
                     }
                 },
+                title = _uiState.value.currentSong?.takeIf { it.id == songId }?.title.orEmpty(),
                 onTranslationFailure = { failure ->
                     if (isCurrentLyricsRequest(songId, requestId)) {
                         failedTranslationRequestId = requestId
@@ -2075,6 +2081,7 @@ class PlayerViewModel(
         val lyricsProviderSearch: LyricsProviderSearch? = null,
         val manualAiTranslationEnabled: Boolean = false,
         val lyricsTranslationProgress: LyricsTranslationProgress = LyricsTranslationProgress(),
+        val translatedTitle: Pair<String, String>? = null,
         val isLyricsVisible: Boolean = false,
         val isLyricsExpanded: Boolean = false,
         val dominantColor: Color = DefaultThemeColor,
