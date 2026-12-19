@@ -60,23 +60,22 @@ private fun titleHash(title: String): Int {
     return (h xor (h ushr 16)) and Int.MAX_VALUE
 }
 
+/**
+ * Vietnamese titles use only faces that cover Vietnamese diacritics and read as clean type.
+ * Decorative display faces (script, comic, outline, bold poster faces) are left out.
+ */
 private val VIETNAMESE_FACES: List<SongTitleFace> =
     listOf(
-        SongTitleFace.SANS_VI, SongTitleFace.ROMANTIC_VI, SongTitleFace.CURSIVE_VI,
-        SongTitleFace.DREAMY_VI, SongTitleFace.ROUND_VI, SongTitleFace.MONO_VI,
-        SongTitleFace.SERIF_VI, SongTitleFace.DISPLAY_VI, SongTitleFace.GROTESQUE_VI,
-        SongTitleFace.MONO_BOLD_VI, SongTitleFace.TECH_VI, SongTitleFace.SMOOTH_VI,
-        SongTitleFace.CRIMSON_VI, SongTitleFace.WIDE_VI, SongTitleFace.ARSENAL_VI,
-        SongTitleFace.BIG_VI, SongTitleFace.PLEX_MONO_VI, SongTitleFace.PLEX_SERIF_VI,
-        SongTitleFace.TEKTUR_VI, SongTitleFace.PARK_VI, SongTitleFace.JURA_LIGHT_VI,
-        SongTitleFace.GROTESQUE_REG_VI, SongTitleFace.PLEX_SERIF_ITALIC_VI, SongTitleFace.JBMONO_VI,
-        SongTitleFace.PLEX_MONO_BOLD_VI, SongTitleFace.TEKTUR_MED_VI, SongTitleFace.WORK_ITALIC_VI,
-        SongTitleFace.CRIMSON_BOLD_VI, SongTitleFace.OI_VI, SongTitleFace.SPLASH_VI,
-        SongTitleFace.GLUTEN_VI, SongTitleFace.KABLAMMO_VI, SongTitleFace.BANGERS_VI,
-        SongTitleFace.CHERRY_BOMB_VI, SongTitleFace.LOBSTER_VI, SongTitleFace.BUNGEE_SHADE_VI,
-        SongTitleFace.SEDGWICK_VI, SongTitleFace.TOURNEY_VI, SongTitleFace.OJUJU_VI,
-        SongTitleFace.VT323_VI, SongTitleFace.PANGOLIN_VI, SongTitleFace.FRAUNCES_VI,
-        SongTitleFace.FRAUNCES_ITALIC_VI,
+        SongTitleFace.SANS_VI, SongTitleFace.GROTESQUE_VI, SongTitleFace.GROTESQUE_REG_VI,
+        SongTitleFace.SMOOTH_VI, SongTitleFace.ARSENAL_VI, SongTitleFace.PARK_VI,
+        SongTitleFace.DISPLAY_VI, SongTitleFace.BIG_VI, SongTitleFace.ROUND_VI,
+        SongTitleFace.MONO_VI, SongTitleFace.MONO_BOLD_VI, SongTitleFace.JBMONO_VI,
+        SongTitleFace.PLEX_MONO_VI, SongTitleFace.PLEX_MONO_BOLD_VI,
+        SongTitleFace.SERIF_VI, SongTitleFace.PLEX_SERIF_VI, SongTitleFace.PLEX_SERIF_ITALIC_VI,
+        SongTitleFace.CRIMSON_VI, SongTitleFace.CRIMSON_BOLD_VI, SongTitleFace.DREAMY_VI,
+        SongTitleFace.ROMANTIC_VI, SongTitleFace.TECH_VI, SongTitleFace.JURA_LIGHT_VI,
+        SongTitleFace.TEKTUR_VI, SongTitleFace.TEKTUR_MED_VI, SongTitleFace.WORK_ITALIC_VI,
+        SongTitleFace.WIDE_VI, SongTitleFace.FRAUNCES_VI, SongTitleFace.FRAUNCES_ITALIC_VI,
     )
 
 /** Latin titles can use every face: Vietnamese-capable ones plus Latin-only display, pixel and script faces. */
@@ -127,6 +126,7 @@ fun songTitleStyle(title: String, base: TextStyle): TextStyle {
     return base.copy(
         fontFamily = family,
         fontSize = base.fontSize * lengthScale,
-        lineHeight = base.fontSize * lengthScale * 1.2f,
+        // Tall enough that Vietnamese diacritics are not cut off by the single-line title slot.
+        lineHeight = base.fontSize * lengthScale * 1.6f,
     )
 }
