@@ -53,6 +53,7 @@ data class LyricsAiResult(
     val translatedLines: List<String>? = null,
     val romanizedLines: List<String>? = null,
     val romanizedWordsPerLine: List<List<String>?>? = null,
+    val translatedTitle: String? = null,
 )
 
 data class AiLyricsProbeResult(
