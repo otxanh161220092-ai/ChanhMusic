@@ -44,6 +44,7 @@ enum class SongTitleFace {
     EWERT, BAGEL, VIDALOKA,
     PIRATA, NOTABLE, LACQUER,
     DYNAPUFF,
+    LORA_VI, LORA_ITALIC_VI, MONTSERRAT_VI, MONTSERRAT_ITALIC_VI, GELASIO_ITALIC_VI, BITTER_ITALIC_VI, CRIMSON_SEMI_ITALIC_VI, INTER_LIGHT_VI, INTER_LIGHT_ITALIC_VI, FIRA_LIGHT_ITALIC_VI,
 }
 
 /** Platform font for a title face. Android ships the bundled OFL fonts; other platforms fall back to system fonts. */
@@ -76,6 +77,16 @@ private val VIETNAMESE_FACES: List<SongTitleFace> =
         SongTitleFace.ROMANTIC_VI, SongTitleFace.TECH_VI, SongTitleFace.JURA_LIGHT_VI,
         SongTitleFace.TEKTUR_VI, SongTitleFace.TEKTUR_MED_VI, SongTitleFace.WORK_ITALIC_VI,
         SongTitleFace.WIDE_VI, SongTitleFace.FRAUNCES_VI, SongTitleFace.FRAUNCES_ITALIC_VI,
+        SongTitleFace.LORA_VI,
+        SongTitleFace.LORA_ITALIC_VI,
+        SongTitleFace.MONTSERRAT_VI,
+        SongTitleFace.MONTSERRAT_ITALIC_VI,
+        SongTitleFace.GELASIO_ITALIC_VI,
+        SongTitleFace.BITTER_ITALIC_VI,
+        SongTitleFace.CRIMSON_SEMI_ITALIC_VI,
+        SongTitleFace.INTER_LIGHT_VI,
+        SongTitleFace.INTER_LIGHT_ITALIC_VI,
+        SongTitleFace.FIRA_LIGHT_ITALIC_VI,
     )
 
 /** Latin titles can use every face: Vietnamese-capable ones plus Latin-only display, pixel and script faces. */

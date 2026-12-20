@@ -222,10 +222,12 @@ class LyricsTranslationClient(
             val userPrompt =
                 when {
                     titleLyrics != null -> {
-                        "Translate the song title in the `lines` JSON array into $targetLanguage. " +
-                            "Do not translate word for word: base the title on the song's lyrics below, which show its meaning, " +
-                            "mood and central image. Write a short, evocative title in $targetLanguage, with symbolic, " +
-                            "figurative or implied meaning, in a literary and refined style, like the title of a poem. " +
+                        "Translate the song title in the `lines` JSON array into $targetLanguage the way a thoughtful translator " +
+                            "would title the song in that language. Keep the meaning of the words that appear in the original title, " +
+                            "add no words or ideas it does not contain, and do not turn it into a sentence. " +
+                            "Use the lyrics below only to understand what the title means in this song. " +
+                            "Choose a natural, contemporary phrase: elegant and concise, with a subtle figurative meaning where the title allows it. " +
+                            "No archaic or overwrought words, no sentimental clichés, no explanations. " +
                             "Return exactly 1 output line.\n\nLyrics:\n$titleLyrics\n\n{\"lines\":$inputJson}"
                     }
 
