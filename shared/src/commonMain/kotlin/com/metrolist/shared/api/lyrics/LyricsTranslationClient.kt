@@ -113,6 +113,7 @@ class LyricsTranslationClient(
         deepLFormality: String = "default",
         wordsPerLine: List<List<String>?>? = null,
         preserveTargetLanguage: Boolean = false,
+        titleLyrics: String? = null,
     ): Result<LyricsAiResult> {
         val nonNullLines = lines.map { it.trimEnd() }
         if (nonNullLines.isEmpty() || nonNullLines.all { it.isBlank() }) {
@@ -149,6 +150,7 @@ class LyricsTranslationClient(
                     systemPrompt = systemPrompt,
                     wordsPerLine = wordsPerLine,
                     preserveTargetLanguage = preserveTargetLanguage,
+                    titleLyrics = titleLyrics,
                 )
             }
         }
@@ -185,6 +187,7 @@ class LyricsTranslationClient(
         wordsPerLine: List<List<String>?>? = null,
         maxTokens: Int? = null,
         preserveTargetLanguage: Boolean = false,
+        titleLyrics: String? = null,
         onModelSelected: (String) -> Unit = {},
     ): Result<LyricsAiResult> =
         try {
@@ -218,6 +221,14 @@ class LyricsTranslationClient(
                 }
             val userPrompt =
                 when {
+                    titleLyrics != null -> {
+                        "Translate the song title in the `lines` JSON array into $targetLanguage. " +
+                            "Do not translate word for word: base the title on the song's lyrics below, which show its meaning, " +
+                            "mood and central image. Write a short, evocative title in $targetLanguage, with symbolic, " +
+                            "figurative or implied meaning, in a literary and refined style, like the title of a poem. " +
+                            "Return exactly 1 output line.\n\nLyrics:\n$titleLyrics\n\n{\"lines\":$inputJson}"
+                    }
+
                     mode == "Transcribed" -> {
                         "Transliterate the `lines` JSON array phonetically into $targetLanguage script. Do not translate meaning. Return exactly $lineCount output lines.$languageInstruction\n\n{\"lines\":$inputJson}"
                     }

@@ -72,6 +72,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import com.metrolist.shared.model.LyricsWithProvider as LyricsWithProviderModel
 
 internal const val LYRICS_PREVIEW_VIDEO_ID = "dQw4w9WgXcQ"
+/** How much of the lyrics is sent along when translating the song title, so the title can follow its meaning. */
+private const val TITLE_LYRICS_CHARS = 1500
 internal const val LYRICS_PREVIEW_DURATION_MS = 213_000L
 private val VIDEO_SPECIFIC_LYRICS_PROVIDERS =
     listOf(LyricsProvider.YOUTUBESUBTITLE, LyricsProvider.YOUTUBE, LyricsProvider.SIMPMUSIC)
@@ -1272,6 +1274,7 @@ class LyricsRepository(
 
     private suspend fun translatedTitleFor(
         title: String,
+        lyricsText: String,
         targetLanguage: String,
         translationStyle: String,
     ): String? {
@@ -1291,6 +1294,7 @@ class LyricsRepository(
                 deepLApiKey = Settings.shared.lyricsDeepLApiKey,
                 deepLFormality = Settings.shared.lyricsDeepLFormality,
                 preserveTargetLanguage = true,
+                titleLyrics = lyricsText.take(TITLE_LYRICS_CHARS).takeIf { it.isNotBlank() },
             )
         }.getOrNull()?.translatedLines?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
     }
@@ -1399,7 +1403,10 @@ class LyricsRepository(
                 return null
             }
         onTranslationProgress(emptyList())
-        val aiResult = lyricsResult.copy(translatedTitle = translatedTitleFor(title, targetLanguage, translationStyle))
+        val aiResult =
+            lyricsResult.copy(
+                translatedTitle = translatedTitleFor(title, sourceLines.joinToString("\n"), targetLanguage, translationStyle),
+            )
         if (!detectPerLine) {
             updateTranslationCache(videoId, aiResult, targetLanguage, translationStyle, sourceHash, configKey, notNeeded = false)
             return aiResult
