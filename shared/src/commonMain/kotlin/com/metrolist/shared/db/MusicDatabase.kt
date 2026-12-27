@@ -37,13 +37,59 @@ import com.metrolist.shared.db.entities.SearchHistory
 import com.metrolist.shared.db.entities.SetVideoIdEntity
 import com.metrolist.shared.db.entities.SongAlbumMap
 import com.metrolist.shared.db.entities.SongArtistMap
+import com.metrolist.shared.db.entities.MixingTransitionEntity
+import com.metrolist.shared.db.entities.SongAnalysisEntity
 import com.metrolist.shared.db.entities.SongEntity
 import com.metrolist.shared.db.entities.SortedSongAlbumMap
 import com.metrolist.shared.db.entities.SortedSongArtistMap
 import com.metrolist.shared.db.entities.SpeedDialItem
 import com.metrolist.shared.scrobble.PendingScrobble
 
-const val DATABASE_VERSION = 68
+const val DATABASE_VERSION = 73
+
+internal val MIGRATION_72_73_SQL =
+    listOf(
+        "CREATE TABLE IF NOT EXISTS `song_analysis` (`songId` TEXT NOT NULL, `bpm` REAL, `tempoConfidence` REAL NOT NULL, `keyName` TEXT, `keyConfidence` REAL NOT NULL, `beatsJson` TEXT NOT NULL, `downbeatsJson` TEXT NOT NULL, `detectorId` TEXT NOT NULL, `analyzedAt` INTEGER NOT NULL, `waveform` BLOB, PRIMARY KEY(`songId`))",
+        "CREATE TABLE IF NOT EXISTS `mixing_transition` (`playlistId` TEXT NOT NULL, `fromSongId` TEXT NOT NULL, `toSongId` TEXT NOT NULL, `outgoingStartMs` INTEGER NOT NULL, `incomingStartMs` INTEGER NOT NULL, `bars` INTEGER NOT NULL, `presetId` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `beatMatch` INTEGER NOT NULL DEFAULT 1, `volumeStyle` INTEGER, `eqStyle` INTEGER, `filterStyle` INTEGER, `fxStyle` INTEGER, `customCurves` TEXT, PRIMARY KEY(`playlistId`, `fromSongId`, `toSongId`))",
+    )
+
+internal val MIGRATION_71_72_SQL =
+    listOf("ALTER TABLE event ADD COLUMN playlistId TEXT")
+
+internal val MIGRATION_70_71_SQL =
+    listOf(
+        "ALTER TABLE playlist ADD COLUMN importSourceId TEXT",
+        "CREATE UNIQUE INDEX index_playlist_importSourceId ON playlist(importSourceId)",
+    )
+
+internal val MIGRATION_70_71_SQL =
+    listOf(
+        "ALTER TABLE playlist ADD COLUMN importSourceId TEXT",
+        "CREATE UNIQUE INDEX index_playlist_importSourceId ON playlist(importSourceId)",
+    )
+
+internal val MIGRATION_69_70_SQL =
+    listOf("ALTER TABLE event ADD COLUMN utcOffsetMinutes INTEGER")
+
+internal val MIGRATION_68_69_SQL =
+    listOf("ALTER TABLE playlist_song_map ADD COLUMN pendingAccountKey TEXT")
+
+internal val MIGRATION_67_68_SQL =
+    listOf(
+        "ALTER TABLE album ADD COLUMN description TEXT",
+        "ALTER TABLE album ADD COLUMN otherVersions TEXT",
+        "ALTER TABLE album ADD COLUMN tracksComplete INTEGER",
+    )
+
+internal val MIGRATION_68_69_SQL =
+    listOf("ALTER TABLE playlist_song_map ADD COLUMN pendingAccountKey TEXT")
+
+internal val MIGRATION_67_68_SQL =
+    listOf(
+        "ALTER TABLE album ADD COLUMN description TEXT",
+        "ALTER TABLE album ADD COLUMN otherVersions TEXT",
+        "ALTER TABLE album ADD COLUMN tracksComplete INTEGER",
+    )
 
 internal val MIGRATION_67_68_SQL =
     listOf(
@@ -269,6 +315,8 @@ internal val MIGRATION_53_54_SQL =
         PodcastEntity::class,
         CachedAudioEntity::class,
         PendingScrobble::class,
+        SongAnalysisEntity::class,
+        MixingTransitionEntity::class,
     ],
     views = [
         SortedSongArtistMap::class,
