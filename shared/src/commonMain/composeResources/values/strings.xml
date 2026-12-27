@@ -5620,4 +5620,5 @@
     <string name="mixing_transition_title">Transition</string>
     <string name="mixing_wait_cool">Waiting to cool down</string>
     <string name="mixing_wait_wifi">Waiting for Wi-Fi</string>
+
 </resources>

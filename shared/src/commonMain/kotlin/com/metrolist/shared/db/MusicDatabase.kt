@@ -321,3 +321,5 @@ expect object MusicDatabaseConstructor : RoomDatabaseConstructor<MusicDatabase> 
 }
 
 expect fun getDatabaseBuilder(context: Any? = null): RoomDatabase.Builder<MusicDatabase>
+
+internal expect fun Throwable.isDatabaseReadFailure(): Boolean

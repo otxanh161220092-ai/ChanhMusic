@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -26,6 +27,7 @@ object DirectPlaybackCache {
     )
 
     private val captures = LinkedHashMap<Key, Capture>()
+    internal val completions = MutableSharedFlow<String>(extraBufferCapacity = MAX_CAPTURES)
     private val initializedDirectories = mutableSetOf<File>()
 
     private fun keyOf(resource: PlaybackResource): Key =
@@ -81,9 +83,14 @@ object DirectPlaybackCache {
             captures.remove(oldest.key)
             oldest.value.discard()
         }
-        return Capture(directory, size) { discarded ->
-            synchronized(this@DirectPlaybackCache) { captures.remove(key, discarded) }
-        }.also {
+        return Capture(
+            directory = directory,
+            size = size,
+            onDiscard = { discarded ->
+                synchronized(this@DirectPlaybackCache) { captures.remove(key, discarded) }
+            },
+            onComplete = { completions.tryEmit(resource.videoId) },
+        ).also {
             captures[key] = it
             it.attach(prefetch)
         }
@@ -115,6 +122,7 @@ object DirectPlaybackCache {
         private val directory: File,
         internal val size: Long,
         private val onDiscard: (Capture) -> Unit = {},
+        private val onComplete: () -> Unit = {},
     ) {
         private val changes = MutableStateFlow(0L)
         private val ranges = mutableListOf<LongRange>()
@@ -214,6 +222,7 @@ object DirectPlaybackCache {
                                 complete = true
                                 output!!.close()
                                 output = null
+                                onComplete()
                             }
                             notifyChanged()
                             false
