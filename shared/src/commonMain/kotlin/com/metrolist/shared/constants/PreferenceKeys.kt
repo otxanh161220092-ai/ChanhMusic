@@ -232,3 +232,6 @@ val PersistentPlaybackPositionKey = "persistentPlaybackPosition"
 val AndroidLastStorageAuditKey = "androidLastStorageAudit"
 val AndroidStorageAuditLocationKey = "androidStorageAuditLocation"
 val AndroidLastTrackedPlaylistSyncKey = "androidLastTrackedPlaylistSync"
+
+val MixedPlaylistsJsonKey = "mixedPlaylistsJson"
+val AutomixMobileDataKey = "automixMobileData"

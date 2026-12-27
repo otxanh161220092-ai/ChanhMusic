@@ -75,3 +75,8 @@ fun checkAndroidDatabaseVersion(context: Context) {
         version?.let(::checkDatabaseVersion)
     }
 }
+
+internal actual fun Throwable.isDatabaseReadFailure(): Boolean =
+    this is android.database.sqlite.SQLiteDatabaseCorruptException ||
+        this is android.database.sqlite.SQLiteFullException ||
+        (this is IllegalStateException && message?.startsWith("attempt to re-open an already-closed object: SQLiteDatabase:") == true)

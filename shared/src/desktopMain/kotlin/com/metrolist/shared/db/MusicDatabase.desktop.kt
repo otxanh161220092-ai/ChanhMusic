@@ -79,3 +79,5 @@ internal fun getDesktopDatabaseBuilder(dbFile: File): RoomDatabase.Builder<Music
             MIGRATION_72_73,
         )
 }
+
+internal actual fun Throwable.isDatabaseReadFailure(): Boolean = false

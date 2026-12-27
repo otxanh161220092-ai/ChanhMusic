@@ -62,34 +62,11 @@ internal val MIGRATION_70_71_SQL =
         "CREATE UNIQUE INDEX index_playlist_importSourceId ON playlist(importSourceId)",
     )
 
-internal val MIGRATION_70_71_SQL =
-    listOf(
-        "ALTER TABLE playlist ADD COLUMN importSourceId TEXT",
-        "CREATE UNIQUE INDEX index_playlist_importSourceId ON playlist(importSourceId)",
-    )
-
 internal val MIGRATION_69_70_SQL =
     listOf("ALTER TABLE event ADD COLUMN utcOffsetMinutes INTEGER")
 
 internal val MIGRATION_68_69_SQL =
     listOf("ALTER TABLE playlist_song_map ADD COLUMN pendingAccountKey TEXT")
-
-internal val MIGRATION_67_68_SQL =
-    listOf(
-        "ALTER TABLE album ADD COLUMN description TEXT",
-        "ALTER TABLE album ADD COLUMN otherVersions TEXT",
-        "ALTER TABLE album ADD COLUMN tracksComplete INTEGER",
-    )
-
-internal val MIGRATION_68_69_SQL =
-    listOf("ALTER TABLE playlist_song_map ADD COLUMN pendingAccountKey TEXT")
-
-internal val MIGRATION_67_68_SQL =
-    listOf(
-        "ALTER TABLE album ADD COLUMN description TEXT",
-        "ALTER TABLE album ADD COLUMN otherVersions TEXT",
-        "ALTER TABLE album ADD COLUMN tracksComplete INTEGER",
-    )
 
 internal val MIGRATION_67_68_SQL =
     listOf(

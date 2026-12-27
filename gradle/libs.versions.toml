@@ -1,4 +1,5 @@
 [versions]
+beatweave = "0.10.0"
 haze = "2.2.0"
 palette = "1.0.0"
 androidGradlePlugin = "9.5.1"
@@ -54,6 +55,8 @@ jmdns = "3.6.5"
 ktlintGradle = "14.2.0"
 
 [libraries]
+beatweave-analysis = { module = "io.github.adrielggmotion.beatweave:analysis", version.ref = "beatweave" }
+beatweave-learned-beats = { module = "io.github.adrielggmotion.beatweave:learned-beats", version.ref = "beatweave" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 palette = { module = "androidx.palette:palette", version.ref = "palette" }

@@ -87,3 +87,5 @@ internal fun getIosDatabaseBuilder(path: String): RoomDatabase.Builder<MusicData
             MIGRATION_72_73,
         )
 }
+
+internal actual fun Throwable.isDatabaseReadFailure(): Boolean = false
