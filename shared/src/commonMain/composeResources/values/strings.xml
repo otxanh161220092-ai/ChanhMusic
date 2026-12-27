@@ -5621,4 +5621,9 @@
     <string name="mixing_wait_cool">Waiting to cool down</string>
     <string name="mixing_wait_wifi">Waiting for Wi-Fi</string>
 
+
+    <plurals name="mixing_bars">
+        <item quantity="one">%1$d bar</item>
+        <item quantity="other">%1$d bars</item>
+    </plurals>
 </resources>
