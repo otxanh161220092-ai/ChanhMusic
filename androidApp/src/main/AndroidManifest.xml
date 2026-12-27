@@ -63,6 +63,8 @@
     </queries>
 
     <!-- PiP is explicitly user-entered and replaces the player layout, so automatic entry and a persistent source rect do not apply. -->
+        <uses-sdk tools:overrideLibrary="org.metrolist.beatweave.analysis,org.metrolist.beatweave.learned" />
+
     <application
         tools:ignore="PictureInPictureIssue"
         android:name="com.metrolist.android.App"
