@@ -1,4 +1,6 @@
 [versions]
+composenativetray = "2.1.7"
+haze = "2.2.0"
 palette = "1.0.0"
 androidGradlePlugin = "9.5.3"
 androidNdk = "30.0.16248370"
@@ -63,6 +65,9 @@ jmdns = "3.6.5"
 ktlintGradle = "15.0.1"
 
 [libraries]
+composenativetray = { module = "dev.nucleusframework:composenativetray", version.ref = "composenativetray" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 palette = { module = "androidx.palette:palette", version.ref = "palette" }
 beatweave-analysis = { module = "io.github.adrielggmotion.beatweave:analysis", version.ref = "beatweave" }
 beatweave-learned-beats = { module = "io.github.adrielggmotion.beatweave:learned-beats", version.ref = "beatweave" }
