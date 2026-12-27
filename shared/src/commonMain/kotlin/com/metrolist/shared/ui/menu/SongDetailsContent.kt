@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -40,8 +39,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.api.ReturnYouTubeDislike
 import com.metrolist.shared.api.SongPlayerInformation
 import com.metrolist.shared.api.SongWatchInformation
+import com.metrolist.shared.api.VideoVotes
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.about
@@ -58,6 +59,7 @@ import com.metrolist.shared.generated.resources.detail_available
 import com.metrolist.shared.generated.resources.detail_in_library
 import com.metrolist.shared.generated.resources.detail_remove_token
 import com.metrolist.shared.generated.resources.details
+import com.metrolist.shared.generated.resources.dislikes
 import com.metrolist.shared.generated.resources.duration
 import com.metrolist.shared.generated.resources.explicit
 import com.metrolist.shared.generated.resources.file_size
@@ -89,7 +91,7 @@ import com.metrolist.shared.generated.resources.volume
 import com.metrolist.shared.generated.resources.yes
 import com.metrolist.shared.generated.resources.youtube_music
 import com.metrolist.shared.model.SongItem
-import com.metrolist.shared.settings.displayName
+import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.ui.components.Scrollbar
 import com.metrolist.shared.ui.components.images.AsyncImage
@@ -99,6 +101,8 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.screens.statisticsDuration
 import com.metrolist.shared.ui.statistics.StatisticsFormatter
 import com.metrolist.shared.ui.theme.currentAppLocaleList
+import com.metrolist.shared.ui.tv.PointerSelectionContainer
+import com.metrolist.shared.ui.tv.tvScrollFocus
 import com.metrolist.shared.ui.utils.rememberFileSizeFormatter
 import com.metrolist.shared.ui.utils.segmentedGroupShape
 import com.metrolist.shared.ui.utils.verticalScrollWithDrag
@@ -135,12 +139,23 @@ fun SongDetailsContent(
         var watchInformation by remember { mutableStateOf<SongWatchInformation?>(null) }
         var playerInformationLoading by remember { mutableStateOf(!song.isLocal) }
         var watchInformationLoading by remember { mutableStateOf(!song.isLocal) }
+        var votes by remember { mutableStateOf<VideoVotes?>(null) }
+        var votesLoading by remember { mutableStateOf(!song.isLocal) }
         LaunchedEffect(song.id) {
             if (!song.isLocal) {
                 try {
                     playerInformation = GlobalYouTubeRepository.instance.getSongPlayerInformation(song.id)
                 } finally {
                     playerInformationLoading = false
+                }
+            }
+        }
+        LaunchedEffect(song.id) {
+            if (!song.isLocal) {
+                try {
+                    votes = ReturnYouTubeDislike.votes(song.id)
+                } finally {
+                    votesLoading = false
                 }
             }
         }
@@ -163,7 +178,7 @@ fun SongDetailsContent(
                     ?.orderedArtists
                     ?.joinToString(", ") { it.name }
                     ?.takeIf { it.isNotBlank() }
-                ?: song.artists.joinToString(", ") { it.displayName }
+                ?: song.artists.displayNames()
         val albumText = storedSong?.albumName ?: localSong?.album?.title ?: song.album?.name
         val duration = storedSong?.duration?.takeIf { it >= 0 }?.toLong() ?: song.duration
         val durationText = (durationMs ?: duration?.times(1000))?.takeIf { it > 0 }?.let(::formatDuration)
@@ -283,7 +298,12 @@ fun SongDetailsContent(
                     (watchInformation?.viewCount ?: playerInformation?.viewCount)?.let(numbers::number),
                     playerInformationLoading || watchInformationLoading,
                 )
-                addValue(stringResource(Res.string.likes), watchInformation?.likeCount?.let(numbers::number), watchInformationLoading)
+                addValue(
+                    stringResource(Res.string.likes),
+                    (watchInformation?.likeCount ?: votes?.likes)?.let(numbers::number),
+                    watchInformationLoading || votesLoading,
+                )
+                addValue(stringResource(Res.string.dislikes), votes?.dislikes?.let(numbers::number), votesLoading)
                 addValue(stringResource(Res.string.upload_date), watchInformation?.uploadDate, watchInformationLoading)
                 addValue(
                     stringResource(Res.string.artist),
@@ -300,8 +320,15 @@ fun SongDetailsContent(
             ).filter { it.third.isNotEmpty() }
         val scrollState = rememberScrollState()
         Box(modifier.fillMaxWidth()) {
-            SelectionContainer {
-                Column(modifier = Modifier.fillMaxWidth().verticalScrollWithDrag(scrollState).padding(16.dp)) {
+            PointerSelectionContainer {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .tvScrollFocus(scrollState)
+                            .verticalScrollWithDrag(scrollState)
+                            .padding(16.dp),
+                ) {
                     SongDetailsHeader(title, artistText, thumbnail)
                     Spacer(Modifier.height(16.dp))
                     sections.forEachIndexed { index, (sectionTitle, icon, rows) ->

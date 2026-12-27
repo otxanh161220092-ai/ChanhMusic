@@ -6,11 +6,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,7 +52,6 @@ val LocalFloatingNavBar = compositionLocalOf { false }
 private val FloatingBarHeight = 64.dp
 private val FloatingItemHeight = 48.dp
 private val FloatingBarShadow = 6.dp
-private val NavSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 700f)
 
 @Composable
 internal fun <T> FloatingNavigation(
@@ -69,20 +65,8 @@ internal fun <T> FloatingNavigation(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    AnimatedVisibility(
-        visible = navigationVisible,
-        modifier = modifier,
-        enter =
-            expandVertically(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
-                expandFrom = Alignment.Bottom,
-            ),
-        exit =
-            shrinkVertically(
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
-                shrinkTowards = Alignment.Bottom,
-            ),
-    ) {
+    // Snap like the classic bar: animating the size clips the pill and moves the mini player every frame.
+    if (navigationVisible) {
         FloatingNavigationBar(
             items = items,
             selectedKey = selectedKey,
@@ -90,7 +74,7 @@ internal fun <T> FloatingNavigation(
             separateKey = separateKey,
             itemModifier = itemModifier,
             modifier =
-                Modifier.onSizeChanged { size ->
+                modifier.onSizeChanged { size ->
                     onBarHeightChanged(with(density) { size.height.toDp() })
                 },
         )
@@ -197,7 +181,7 @@ private fun <T> FloatingNavigationItem(
                     onClick = onClick,
                     role = Role.Tab,
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(),
+                    indication = ripple(enableFocusIndication = false),
                 ).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

@@ -1,9 +1,5 @@
 package com.metrolist.android.ui.screens.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +12,8 @@ import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.utils.CrashLogUploader
 import com.metrolist.android.utils.buildListenTogetherDebugReport
-import com.metrolist.android.utils.startActivitySafely
+import com.metrolist.android.utils.copyToClipboard
+import com.metrolist.android.utils.shareText
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.copied
 import com.metrolist.shared.generated.resources.listen_together_debug_clip_label
@@ -131,25 +128,8 @@ fun ListenTogetherLogsScreen(onNavigateBack: () -> Unit) {
         onNavigateBack = onNavigateBack,
         onCopyText = { label, text -> context.copyToClipboard(label, text, copiedMessage) },
         onShareText = { logText ->
-            val shareIntent =
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, logText)
-                }
-            context.startActivitySafely(
-                Intent.createChooser(shareIntent, listenTogetherShareLogsText),
-            )
+            context.shareText(logText, listenTogetherShareLogsText)
         },
         bottomInset = LocalMiniPlayerBottomInset.current,
     )
-}
-
-private fun Context.copyToClipboard(
-    label: String,
-    text: String,
-    copiedMessage: String,
-) {
-    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(this, copiedMessage, Toast.LENGTH_SHORT).show()
 }

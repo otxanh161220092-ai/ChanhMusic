@@ -70,6 +70,7 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
 
                     is SongItem -> {
                         val existing = songs[item.id]
+                        val bookmark = if ("song:${item.id}" in preserveBookmarkKeys) existing?.inLibrary else existing?.inLibrary ?: now
                         songs[item.id] =
                             existing?.copy(
                                 title = item.canonicalTitle ?: item.title,
@@ -79,7 +80,7 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
                                 albumName = item.album?.name ?: existing.albumName,
                                 explicit = item.isExplicit,
                                 explicitness = item.artworkExplicitness,
-                                inLibrary = existing.inLibrary ?: now,
+                                inLibrary = bookmark,
                                 libraryAddToken = item.libraryAddToken,
                                 libraryRemoveToken = item.libraryRemoveToken,
                                 isUploaded = existing.isUploaded || item.isUploaded,
@@ -94,7 +95,7 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
                                 albumName = item.album?.name,
                                 explicit = item.isExplicit,
                                 explicitness = item.artworkExplicitness,
-                                inLibrary = now,
+                                inLibrary = bookmark,
                                 libraryAddToken = item.libraryAddToken,
                                 libraryRemoveToken = item.libraryRemoveToken,
                                 isUploaded = item.isUploaded,
@@ -128,9 +129,9 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
                         val bookmark = if ("album:${item.id}" in preserveBookmarkKeys) old?.bookmarkedAt else old?.bookmarkedAt ?: now
                         albums[item.id] =
                             old?.copy(
-                                playlistId = item.playlistId,
+                                playlistId = item.playlistId ?: old.playlistId,
                                 title = item.title,
-                                year = item.year?.toIntOrNull(),
+                                year = item.year?.toIntOrNull() ?: old.year,
                                 thumbnailUrl = item.thumbnail ?: old.thumbnailUrl,
                                 explicit = item.isExplicit,
                                 bookmarkedAt = bookmark,
@@ -162,6 +163,16 @@ internal suspend fun MusicDatabase.syncRemoteLibraryItems(
             dao.upsertSongEntities(songs.values.toList())
             dao.upsertArtistEntities(artists.values.toList())
             dao.upsertAlbumEntities(albums.values.toList())
+            items
+                .filterIsInstance<SongItem>()
+                .filter { song ->
+                    val credits = song.canonicalArtists ?: song.artists
+                    credits.isNotEmpty() && credits.all { !it.id.isNullOrBlank() }
+                }.map { it.id }
+                .distinct()
+                .chunked(999)
+                .forEach { dao.clearSongArtists(it) }
+            albumItems.filter { it.artists.isNotEmpty() }.forEach { dao.clearAlbumArtists(it.id) }
             dao.upsertSongArtists(songArtists)
             dao.upsertAlbumArtists(albumArtists)
         }

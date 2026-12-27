@@ -1,7 +1,7 @@
 package com.metrolist.android.playback
 
-import android.content.Context
 import android.os.SystemClock
+import androidx.media3.common.Player
 import com.metrolist.android.deviceconnect.AndroidDeviceConnect
 import com.metrolist.android.deviceconnect.canUseDeviceConnectTrack
 import com.metrolist.android.deviceconnect.requiresDeviceConnectTrackReload
@@ -16,10 +16,13 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.playback_unable_to_play_queued_track
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isVideoSong
+import com.metrolist.shared.model.playlistOccurrenceIdentity
+import com.metrolist.shared.playback.MusicQueueSnapshot
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.scrobble.ScrobbleManager
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.Logger
+import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,8 +31,32 @@ import org.jetbrains.compose.resources.getString
 import java.io.IOException
 import kotlin.math.abs
 
+internal fun shouldClearPersistedPlaybackForAppliedQueue(queue: MusicQueueSnapshot): Boolean = queue.displayedItems.isEmpty()
+
+// Device Connect omits transient playlist ids, so compare the ordered occurrences instead.
+private fun MusicQueueSnapshot.hasSameMixingOrder(other: MusicQueueSnapshot): Boolean =
+    isShuffled == other.isShuffled && originalIndices == other.originalIndices &&
+        displayedItems.size == other.displayedItems.size &&
+        displayedItems.indices.all {
+            val before = displayedItems[it]
+            val after = other.displayedItems[it]
+            before.id == after.id && before.queueSourceTitle == after.queueSourceTitle &&
+                before.playlistOccurrenceIdentity() == after.playlistOccurrenceIdentity()
+        }
+
+internal fun shouldClearPersistedPlaybackForControllerState(
+    previous: DcLocalPlaybackState?,
+    next: DcLocalPlaybackState?,
+    provisional: Boolean,
+    provisionalClearPending: Boolean,
+): Boolean {
+    if (next == null || provisional || next.queue.displayedItems.isNotEmpty()) return false
+    // The first confirmed empty state can arrive without a provisional callback, such as when a port
+    // reattaches to an already empty canonical queue and replaces the restored local queue.
+    return provisionalClearPending || previous == null || previous.queue.displayedItems.isNotEmpty()
+}
+
 internal class AndroidDeviceConnectPlayback(
-    private val context: Context,
     private val player: AndroidPlaybackPlayer,
     private val queue: AndroidQueueCoordinator,
     private val video: AndroidVideoModeController,
@@ -41,6 +68,7 @@ internal class AndroidDeviceConnectPlayback(
     private val fetchPlaybackResource: suspend (SongItem, Boolean) -> PlaybackResource?,
     private val isCasting: () -> Boolean,
     private val onSave: () -> Unit,
+    private val onQueueCleared: () -> Unit,
     private val onDiscordUpdate: () -> Unit,
 ) {
     var playbackReleased = false
@@ -53,10 +81,22 @@ internal class AndroidDeviceConnectPlayback(
     }
 
     private var controllerPlayback: DcLocalPlaybackState? = null
+    private var provisionalControllerClearPending = false
     private var appliedSyncSessionId: String? = null
     private var appliedSyncTrackRevision: Long? = null
     val port: DeviceConnectPlaybackPort =
         object : DeviceConnectPlaybackPort {
+            @Volatile private var pendingExplicitRadioRequest = false
+            private var explicitRadioBootstrapPending = false
+
+            override fun onRemoteSelection() {
+                PlaybackSelections.select()
+            }
+
+            override fun onExplicitRadioRequest() {
+                pendingExplicitRadioRequest = true
+            }
+
             override val canStartDefaultPlayback: Boolean get() = !isCasting()
 
             override suspend fun snapshot(): DcLocalPlaybackState =
@@ -67,7 +107,14 @@ internal class AndroidDeviceConnectPlayback(
                         queue = player.queueSnapshots.value,
                         title = queue.queueTitle.value,
                         repeatMode = repeatMode.value.toDeviceConnectRepeatMode(),
-                        playing = player.wantsPlayback,
+                        // ExoPlayer keeps playWhenReady after the last song, which would stop this device from following others.
+                        // In a session the target decides what follows the ended song.
+                        playing =
+                            player.wantsPlayback &&
+                                (
+                                    AndroidDeviceConnect.manager.remote.isActive ||
+                                        player.playbackStateFlow.value != Player.STATE_ENDED
+                                ),
                         positionMs = player.getRealtimePositionMs(),
                         durationMs = player.duration.value,
                         speed = player.playbackSpeed(),
@@ -80,6 +127,12 @@ internal class AndroidDeviceConnectPlayback(
                                     .getOrNull(player.currentMediaItemIndex.value)
                                     ?.id,
                         finite = queue.isFiniteQueue,
+                        explicitRadioQueue = queue.explicitRadioQueue,
+                        recommendationsLocked = queue.recommendationsLocked,
+                        canExtendQueue =
+                            !queue.isFiniteQueue && !queue.recommendationsLocked && Settings.shared.autoLoadMore &&
+                                repeatMode.value == Player.REPEAT_MODE_OFF && PlaybackNetworkStateStore.current.connected &&
+                                player.currentSong.value != null,
                         scrobbleSession = scrobbleManager.session(),
                     )
                 }
@@ -114,14 +167,25 @@ internal class AndroidDeviceConnectPlayback(
                 }
                 transitions.cancelNextTrackPreload()
                 val seedId = desiredQueue.originalItems.firstOrNull()?.id
+                val startsExplicitRadio =
+                    desired.explicitRadioQueue && desiredQueue.displayedItems.size == 1 &&
+                        (pendingExplicitRadioRequest || !queue.explicitRadioQueue || appliedSyncSessionId != snapshot.sessionId)
+                pendingExplicitRadioRequest = false
                 if (AndroidDeviceConnect.manager.remote.isFollowing || desired.finite != queue.isFiniteQueue ||
-                    seedId != queue.recommendationSeedSongId
+                    seedId != queue.recommendationSeedSongId || desired.explicitRadioQueue != queue.explicitRadioQueue ||
+                    startsExplicitRadio
                 ) {
                     queue.resetQueueSession(seedId, desired.title, desired.finite)
+                    explicitRadioBootstrapPending = startsExplicitRadio
                 }
+                queue.setExplicitRadioQueue(desired.explicitRadioQueue)
                 queue.setTitle(desired.title)
+                queue.applyRemoteRecommendationLock(desired.recommendationsLocked)
                 repeatMode.value = desired.repeatMode.toPlayerRepeatMode()
-                if (trackChanged || previousQueue != desiredQueue) player.restoreQueue(desiredQueue, currentTrackChanged = trackChanged)
+                if (trackChanged || previousQueue != desiredQueue) {
+                    if (player.mixingOrigin != null && !previousQueue.hasSameMixingOrder(desiredQueue)) player.mixingOrigin = null
+                    player.restoreQueue(desiredQueue, currentTrackChanged = trackChanged)
+                }
                 shuffleModeEnabled.value = player.isShuffleEnabled
                 player.setPlaybackSpeed(desired.speed)
                 desired.pitch?.let(player::setPlaybackPitch)
@@ -183,10 +247,18 @@ internal class AndroidDeviceConnectPlayback(
                     player.isPlaying.value,
                     desired.scrobbleSession,
                 )
-                if (!queue.isFiniteQueue && queue.recommendationBootstrapJob == null && song != null) {
-                    queue.bootstrapRecommendations(queue.recommendationSeedSongId ?: song.id)
+                if (!queue.isFiniteQueue && queue.recommendationBootstrapJob == null && song != null &&
+                    (!desired.explicitRadioQueue || explicitRadioBootstrapPending)
+                ) {
+                    queue.bootstrapRecommendations(
+                        queue.recommendationSeedSongId ?: song.id,
+                        allowRepeatMode = desired.explicitRadioQueue,
+                    )
+                    explicitRadioBootstrapPending = queue.recommendationBootstrapJob == null
                 }
                 onSave()
+                // A committed empty snapshot is an explicit clear even if the local queue was already empty.
+                if (shouldClearPersistedPlaybackForAppliedQueue(desiredQueue)) onQueueCleared()
             }
 
             override suspend fun acknowledge(snapshot: DcPlaybackSnapshot) =
@@ -197,44 +269,81 @@ internal class AndroidDeviceConnectPlayback(
                     }
                 }
 
-            override suspend fun extendQueue(shouldCommit: () -> Boolean): DcLocalPlaybackState? =
+            override suspend fun extendQueue(
+                shouldCommit: () -> Boolean,
+                acceptCandidate: (DcLocalPlaybackState) -> Boolean,
+            ): DcLocalPlaybackState? =
                 withContext(Dispatchers.Main.immediate) {
                     if (playbackReleased || !shouldCommit() || queue.isFiniteQueue ||
                         AndroidDeviceConnect.manager.remote.isFollowing
                     ) {
                         return@withContext null
                     }
-                    queue.extendRadioQueue { !playbackReleased && shouldCommit() }
+                    queue.extendRadioQueue(
+                        shouldCommit = { !playbackReleased && shouldCommit() },
+                        acceptCandidate = { candidate -> acceptCandidate(snapshot().copy(queue = candidate)) },
+                    )
                     if (!playbackReleased && shouldCommit()) snapshot() else null
                 }
 
-            override suspend fun setControllerPlayback(playback: DcLocalPlaybackState?) =
-                withContext(Dispatchers.Main.immediate) {
-                    if (playbackReleased) return@withContext
-                    if (playback != null && controllerPlayback?.queue != playback.queue) {
-                        transitions.cancelNextTrackPreload()
-                        video.clearVideoMode()
-                        queue.resetQueueSession(
-                            playback.queue.originalItems
-                                .firstOrNull()
-                                ?.id,
-                            playback.title,
-                            playback.finite,
-                        )
-                        queue.setTitle(playback.title)
-                        repeatMode.value = playback.repeatMode.toPlayerRepeatMode()
-                        if (player.queueSnapshots.value != playback.queue) player.restoreQueue(playback.queue)
-                        shuffleModeEnabled.value = playback.queue.isShuffled
-                        syncTargetLoaded = false
-                    }
-                    controllerPlayback = playback
-                    player.setControllerPlayback(playback)
-                    if (playback !=
-                        null
-                    ) {
-                        scrobbleManager.setReportingEnabled(false, player.currentSong.value, playback.playing, playback.scrobbleSession)
-                    }
+            override suspend fun setControllerPlayback(
+                playback: DcLocalPlaybackState?,
+                provisional: Boolean,
+            ) = withContext(Dispatchers.Main.immediate) {
+                if (playbackReleased) return@withContext
+                val wasController = controllerPlayback != null
+                val clearsQueue =
+                    shouldClearPersistedPlaybackForControllerState(
+                        previous = controllerPlayback,
+                        next = playback,
+                        provisional = provisional,
+                        provisionalClearPending = provisionalControllerClearPending,
+                    )
+                // A provisional empty state is meaningful even when the local queue is already empty:
+                // persisted playback can still hold a queue from an earlier session.
+                provisionalControllerClearPending =
+                    provisional && playback?.queue?.displayedItems?.isEmpty() == true
+                if (playback != null && controllerPlayback?.queue != playback.queue) {
+                    transitions.cancelNextTrackPreload()
+                    video.clearVideoMode()
+                    queue.resetQueueSession(
+                        playback.queue.originalItems
+                            .firstOrNull()
+                            ?.id,
+                        playback.title,
+                        playback.finite,
+                    )
+                    if (player.queueSnapshots.value != playback.queue) player.restoreQueue(playback.queue)
+                    shuffleModeEnabled.value = playback.queue.isShuffled
+                    syncTargetLoaded = false
                 }
+                if (playback != null) {
+                    queue.setFiniteQueue(playback.finite)
+                    queue.setExplicitRadioQueue(playback.explicitRadioQueue)
+                    queue.applyRemoteRecommendationLock(playback.recommendationsLocked)
+                    val seed =
+                        playback.queue.displayedItems
+                            .singleOrNull()
+                            ?.id
+                    if (seed != null && playback.explicitRadioQueue && !playback.finite && !playback.recommendationsLocked) {
+                        queue.bootstrapRecommendations(seed, allowRepeatMode = true)
+                    } else {
+                        queue.clearPendingRadioBootstrapSeed()
+                    }
+                    queue.setTitle(playback.title)
+                    repeatMode.value = playback.repeatMode.toPlayerRepeatMode()
+                }
+                controllerPlayback = playback
+                player.setControllerPlayback(playback)
+                if (clearsQueue) onQueueCleared()
+                if (playback == null && wasController) queue.rearmAutoLoadMore()
+                if (playback !=
+                    null
+                ) {
+                    if (!provisional) onSave()
+                    scrobbleManager.setReportingEnabled(false, player.currentSong.value, playback.playing, playback.scrobbleSession)
+                }
+            }
 
             override suspend fun setPlaying(playing: Boolean) =
                 withContext(Dispatchers.Main.immediate) {

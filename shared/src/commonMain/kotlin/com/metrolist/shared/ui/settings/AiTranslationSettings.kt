@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -41,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -205,7 +209,8 @@ internal fun AiModelPicker(
     if (!open) return
     val catalog = remember { KoinPlatform.getKoin().get<AiModelCatalog>() }
     var reload by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var showAll by remember { mutableStateOf(false) }
+    val query = remember { TextFieldState() }
     val state by produceState<ModelsState>(ModelsState.Loading, preset.id, apiKey, baseUrl, reload) {
         value = ModelsState.Loading
         value = catalog.models(preset, apiKey, baseUrl, refresh = reload > 0).fold({ ModelsState.Loaded(it) }, { ModelsState.Failed })
@@ -221,19 +226,18 @@ internal fun AiModelPicker(
                 TextButton({ reload++ }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.refresh)) }
             }
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+                state = query,
                 label = { Text(stringResource(Res.string.ai_model_search)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             )
             DragScrollableColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                if (allowBlank && query.isBlank()) {
+                if (allowBlank && query.text.isBlank()) {
                     item(key = "blank") {
                         AiChoiceRow(model.isBlank(), { pick("") }) { Text(blankLabel, style = MaterialTheme.typography.bodyLarge) }
                     }
                 }
-                val typed = query.trim()
+                val typed = query.text.toString().trim()
                 val models = (state as? ModelsState.Loaded)?.models.orEmpty()
                 if (!freeOnly && typed.isNotEmpty() && models.none { it.id == typed }) {
                     item(key = "custom") {
@@ -269,13 +273,16 @@ internal fun AiModelPicker(
 
                     is ModelsState.Loaded -> {
                         val shown =
-                            current.models.filter { !freeOnly || (it.free && it.id.endsWith(":free")) }.filter {
-                                typed.isEmpty() ||
-                                    it.id.contains(
-                                        typed,
-                                        true,
-                                    ) || it.name.contains(typed, true)
-                            }
+                            current.models
+                                .filter { model -> !freeOnly || preset.allowsFreeModel(model) }
+                                .filter {
+                                    typed.isEmpty() ||
+                                        it.id.contains(
+                                            typed,
+                                            true,
+                                        ) || it.name.contains(typed, true)
+                                }
+                        val (recommended, others) = shown.partition { preset.curatedModel(it.id) != null }
                         if (shown.isEmpty() && typed.isNotEmpty()) {
                             item(key = "empty") {
                                 Text(
@@ -285,8 +292,44 @@ internal fun AiModelPicker(
                                 )
                             }
                         }
-                        items(shown, key = { it.id }) { info ->
+                        if (recommended.isNotEmpty()) {
+                            item(key = "recommended") {
+                                Text(
+                                    stringResource(Res.string.ai_model_recommended),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
+                                )
+                            }
+                        }
+                        items(recommended, key = { it.id }) { info ->
                             AiChoiceRow(info.id == model, { pick(info.id) }) { AiModelDetails(info, catalog, preset) }
+                        }
+                        // Search, and a model picked from the full list, must stay visible.
+                        val othersVisible = showAll || typed.isNotEmpty() || recommended.isEmpty() || others.any { it.id == model }
+                        if (others.isNotEmpty() && !othersVisible) {
+                            item(key = "showAll") {
+                                TextButton(
+                                    onClick = { showAll = true },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                ) { Text(stringResource(Res.string.ai_model_show_all)) }
+                            }
+                        }
+                        if (others.isNotEmpty() && othersVisible) {
+                            if (recommended.isNotEmpty()) {
+                                item(key = "others") {
+                                    Text(
+                                        stringResource(Res.string.ai_model_others),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
+                                    )
+                                }
+                            }
+                            items(others, key = { it.id }) { info ->
+                                AiChoiceRow(info.id == model, { pick(info.id) }) { AiModelDetails(info, catalog, preset) }
+                            }
                         }
                     }
                 }

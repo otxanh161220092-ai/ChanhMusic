@@ -11,19 +11,18 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven { setUrl("https://maven.aliyun.com/repository/public") }
     }
 }
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-    id("com.gradle.develocity") version "4.6.1"
+    id("com.gradle.develocity") version "4.6.2"
 }
 
 develocity {
     buildScan {
         termsOfUseUrl = "https://gradle.com/terms-of-service"
         termsOfUseAgree = "yes"
-        publishing.onlyIf { System.getenv("CI") != null }
+        val isFossBuild = gradle.startParameter.taskNames.any { it.contains("foss", ignoreCase = true) }
+        publishing.onlyIf { System.getenv("CI") != null && !isFossBuild }
     }
 }
 
@@ -42,12 +41,6 @@ dependencyResolutionManagement {
                 includeGroup("com.github.MetrolistGroup.quackjs")
                 includeGroup("com.github.cosmictaserdev-creator.Jetpack_SF_Symbols")
             }
-        }
-        maven { setUrl("https://maven.aliyun.com/repository/public") }
-        maven("https://jogamp.org/deployment/maven")
-        maven {
-            name = "FDD Maven"
-            url = uri("https://maven.firstdark.dev/releases")
         }
     }
 }

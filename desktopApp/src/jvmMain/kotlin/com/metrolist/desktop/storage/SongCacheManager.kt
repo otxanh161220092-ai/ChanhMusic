@@ -13,22 +13,29 @@ import com.metrolist.shared.db.withDatabaseTransaction
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.unknown_artist
 import com.metrolist.shared.model.ArtistTiny
+import com.metrolist.shared.model.CollectionMeta
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.artworkExplicitness
-import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.network.HttpFailureLog
 import com.metrolist.shared.network.sharedHttpEngine
 import com.metrolist.shared.network.sharedHttpTransportHandlesFailures
+import com.metrolist.shared.playback.CACHED_AUDIO_PROFILE_ID
 import com.metrolist.shared.playback.PlaybackPreCache
+import com.metrolist.shared.playback.automix.AutomixCache
 import com.metrolist.shared.playback.canReuseCachedAudio
 import com.metrolist.shared.playback.downloadSabrAudio
+import com.metrolist.shared.playback.ffmpeg.CapturedPlaybackStream
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
+import com.metrolist.shared.playback.playbackAudioQuality
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.storage.audioCacheBudget
+import com.metrolist.shared.utils.PortableMode
 import com.metrolist.shared.utils.XdgUtils
 import com.metrolist.shared.youtube.extraction.models.toContentHints
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import com.metrolist.shared.youtube.playback.playbackSessionIdentityFingerprint
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
@@ -47,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,17 +88,14 @@ data class CachedSongEntry(
     val lastAccessedAt: Long = cachedAt,
 ) {
     fun toPlaybackResource(song: SongItem?): PlaybackResource =
-        PlaybackResource(
-            videoId = songId,
-            url = filePath,
-            headers = emptyMap(),
+        localPlaybackResource(
+            songId = songId,
+            path = filePath,
+            song = song,
+            profileId = CACHED_AUDIO_PROFILE_ID,
             loudnessDb = loudnessDb,
             perceptualLoudnessDb = perceptualLoudnessDb,
-            expiresAt = null,
-            clientName = "local",
-            allowPlaybackTrackingFallback =
-                song != null && song.id == songId && !song.isLocal && !song.isUploaded && !song.isPodcast && !songId.startsWith("local_"),
-            profileId = "cached-audio",
+        ).copy(
             contentLengthBytes = fileSize,
             itag = itag,
             mimeType = mimeType,
@@ -133,22 +138,26 @@ object SongCacheManager {
     private const val DEFAULT_MAX_CACHE_SIZE_MB = 1024L
     private const val CACHE_INDEX_FILE_NAME = "cache_index_v1.json"
     private const val MAX_AUDIO_BYTES = 512L * 1024 * 1024
+    private const val SESSION_CAPTURE_BUDGET_BYTES = 64L * 1024 * 1024
     private const val MAX_THUMBNAIL_BYTES = 16L * 1024 * 1024
-    private val client by lazy {
-        HttpClient(sharedHttpEngine) {
-            install(HttpFailureLog) { transportHandledByEngine = sharedHttpTransportHandlesFailures }
-            install(HttpTimeout) {
-                connectTimeoutMillis = 15_000
-                requestTimeoutMillis = 10 * 60_000
-                socketTimeoutMillis = 30_000
+    private val clientDelegate =
+        lazy {
+            HttpClient(sharedHttpEngine) {
+                install(HttpFailureLog) { transportHandledByEngine = sharedHttpTransportHandlesFailures }
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 15_000
+                    requestTimeoutMillis = 10 * 60_000
+                    socketTimeoutMillis = 30_000
+                }
+                expectSuccess = false
             }
-            expectSuccess = false
         }
-    }
+    private val client by clientDelegate
     private val scope by lazy { CoroutineScope(Dispatchers.IO + SupervisorJob()) }
     private val jobs = ConcurrentHashMap<String, Job>()
     private val indexLock = Any()
     private val accessTimes = CacheAccessTimes()
+    private var indexRetryJob: Job? = null
     private var accessSaveJob: Job? = null
     private var entriesById: Map<String, CachedSongEntry> = emptyMap()
     private val downloadMutex = Mutex()
@@ -158,6 +167,8 @@ object SongCacheManager {
     val cachedSongIds: StateFlow<Set<String>> = _cachedSongIds.asStateFlow()
     private val _cachedSongs = MutableStateFlow<List<CachedSongEntry>>(emptyList())
     val cachedSongs: StateFlow<List<CachedSongEntry>> = _cachedSongs.asStateFlow()
+    private val _accessTimeRevision = MutableStateFlow(0L)
+    val accessTimeRevision: StateFlow<Long> = _accessTimeRevision.asStateFlow()
     private val _cacheSizeBytes = MutableStateFlow(0L)
     private val settingsDir by lazy {
         File(
@@ -166,20 +177,28 @@ object SongCacheManager {
         ).also { check(it.mkdirs() || it.isDirectory) }
     }
     private val cacheSettingsFile by lazy { File(settingsDir, "cache.properties") }
+    private val cacheRoot by lazy { File(XdgUtils.getXdgCacheHome(), "metrolist") }
     val cacheDir: File by lazy {
-        File(
-            XdgUtils.getXdgCacheHome(),
-            "metrolist/cache",
-        ).also { check(it.mkdirs() || it.isDirectory) }
+        File(cacheRoot, "cache").also { check(it.mkdirs() || it.isDirectory) }
     }
     private val indexFile by lazy { File(cacheDir, CACHE_INDEX_FILE_NAME) }
 
     init {
-        DirectPlaybackCache.reconcileDirectory(playbackCaptureDirectory())
         val entries = readIndex()
-        reconcileCacheDirectory(cacheDir, entries)
-        publishIndex(entries)
+        publishIndex(entries, reconcileSizes = false)
     }
+
+    suspend fun reconcileStorage() =
+        withContext(Dispatchers.IO) {
+            // Downloads hold this mutex from temporary file creation through index publication.
+            downloadMutex.withLock {
+                synchronized(indexLock) {
+                    DirectPlaybackCache.reconcileDirectory(playbackCaptureDirectory())
+                    reconcileCacheDirectory(cacheDir, _cachedSongs.value)
+                    publishIndex(_cachedSongs.value)
+                }
+            }
+        }
 
     private fun safeFile(path: String): File? =
         runCatching {
@@ -198,47 +217,90 @@ object SongCacheManager {
                 emptyList()
             } else {
                 runCatching {
-                    json.decodeFromString<List<CachedSongEntry>>(indexFile.readText()).filter {
-                        DownloadManager.isValidSongId(it.songId) &&
-                            safeFile(it.filePath) != null &&
-                            (it.thumbnailPath == null || safeFile(it.thumbnailPath) != null)
-                    }
+                    json
+                        .decodeFromString<List<CachedSongEntry>>(indexFile.readText())
+                        .map {
+                            it.copy(
+                                filePath = PortableMode.rebase(it.filePath),
+                                thumbnailPath = it.thumbnailPath?.let(PortableMode::rebase),
+                            )
+                        }.filter {
+                            DownloadManager.isValidSongId(it.songId) &&
+                                safeFile(it.filePath) != null &&
+                                (it.thumbnailPath == null || safeFile(it.thumbnailPath) != null)
+                        }
                 }.getOrDefault(emptyList())
             }
         }
 
-    private fun publishIndex(entries: List<CachedSongEntry>) {
+    private fun publishIndex(
+        entries: List<CachedSongEntry>,
+        reconcileSizes: Boolean = true,
+    ) {
         entriesById = entries.associateBy { it.songId }
         _cacheSizeBytes.value =
-            entries.sumOf { entry ->
-                (safeFile(entry.filePath)?.takeIf { it.exists() }?.length() ?: 0L) +
-                    (
-                        entry.thumbnailPath
-                            ?.let(::safeFile)
-                            ?.takeIf { it.exists() }
-                            ?.length() ?: 0L
-                    )
+            if (!reconcileSizes) {
+                entries.sumOf { it.fileSize }
+            } else {
+                entries.sumOf { entry ->
+                    (safeFile(entry.filePath)?.takeIf { it.exists() }?.length() ?: 0L) +
+                        (
+                            entry.thumbnailPath
+                                ?.let(::safeFile)
+                                ?.takeIf { it.exists() }
+                                ?.length() ?: 0L
+                        )
+                }
             }
         _cachedSongIds.value =
             entries
                 .filter {
-                    safeFile(it.filePath)?.let { file ->
-                        file.isFile && file.length() >= 1024
-                    } == true
+                    if (reconcileSizes) {
+                        safeFile(it.filePath)?.let { file -> file.isFile && file.length() >= 1024 } == true
+                    } else {
+                        it.fileSize >= 1024L
+                    }
                 }.mapTo(mutableSetOf()) { it.songId }
         _cachedSongs.value = entries.sortedByDescending { it.cachedAt }
     }
 
-    private fun saveIndex(entries: List<CachedSongEntry>) =
-        synchronized(indexLock) {
-            val temp = File(indexFile.parentFile, "$CACHE_INDEX_FILE_NAME.${System.nanoTime()}.tmp")
+    private fun saveIndex(
+        entries: List<CachedSongEntry>,
+        retry: Boolean = true,
+    ) {
+        indexRetryJob?.cancel()
+        indexRetryJob = null
+        try {
+            Files.createDirectories(cacheDir.toPath())
+            val temp = File.createTempFile("$CACHE_INDEX_FILE_NAME.", ".tmp", cacheDir)
             try {
                 temp.writeText(json.encodeToString(entries))
-                check(DownloadManager.promoteTempFile(temp, indexFile, 1)) { "Failed to save cache index" }
+                if (!DownloadManager.promoteTempFile(temp, indexFile, 1)) {
+                    throw IOException("Could not replace the song cache index")
+                }
             } finally {
                 temp.delete()
             }
+        } catch (e: IOException) {
+            if (retry) {
+                // A Windows file lock can outlast this save. Retry the latest state off the playback thread.
+                indexRetryJob =
+                    scope.launch {
+                        delay(250)
+                        synchronized(indexLock) {
+                            if (indexRetryJob === coroutineContext[Job]) {
+                                indexRetryJob = null
+                                saveIndex(accessTimes.applyTo(_cachedSongs.value), retry = false)
+                            }
+                        }
+                    }
+            } else {
+                AppLogger.warning("SongCacheManager", "Could not save the song cache index", e)
+            }
+        } catch (e: SecurityException) {
+            AppLogger.warning("SongCacheManager", "Access denied saving the song cache index", e)
         }
+    }
 
     private fun saveAndPublish(entries: List<CachedSongEntry>) =
         synchronized(indexLock) {
@@ -246,16 +308,6 @@ object SongCacheManager {
             saveIndex(updated)
             publishIndex(updated)
             accessTimes.clear()
-        }
-
-    private fun flushAccessTimes() =
-        synchronized(indexLock) {
-            if (accessTimes.isEmpty) return@synchronized
-            try {
-                saveIndex(accessTimes.applyTo(_cachedSongs.value))
-            } catch (e: Exception) {
-                AppLogger.error("SongCacheManager", "Could not save cache access time", e)
-            }
         }
 
     private fun mutateIndex(block: (MutableList<CachedSongEntry>) -> Unit) =
@@ -280,12 +332,7 @@ object SongCacheManager {
 
     fun isSongCached(songId: String): Boolean = songId in _cachedSongIds.value
 
-    fun getCachedFilePath(songId: String): String? =
-        _cachedSongs.value
-            .find { it.songId == songId }
-            ?.takeIf { isSongCached(songId) }
-            ?.filePath
-            ?.takeIf { File(it).isFile }
+    fun getCachedFilePath(songId: String): String? = cachedEntry(songId)?.filePath
 
     private fun cachedEntry(songId: String): CachedSongEntry? =
         _cachedSongs.value
@@ -303,12 +350,13 @@ object SongCacheManager {
                         ?.takeIf { safeFile(it.filePath)?.let { file -> file.isFile && file.length() >= 1024L } == true }
                         ?: return@synchronized null
                 accessTimes.record(songId, System.currentTimeMillis())
+                _accessTimeRevision.value += 1L
                 if (accessSaveJob?.isActive != true) {
                     accessSaveJob =
                         scope.launch {
                             delay(60_000)
                             synchronized(indexLock) {
-                                flushAccessTimes()
+                                if (!accessTimes.isEmpty) saveIndex(accessTimes.applyTo(_cachedSongs.value))
                                 accessSaveJob = null
                             }
                         }
@@ -318,11 +366,33 @@ object SongCacheManager {
         return entry.toPlaybackResource(storedAudioReportingSong(song, database))
     }
 
-    fun getCacheSizeBytes(): Long = _cacheSizeBytes.value
+    fun getCacheSizeBytes(): Long = _cacheSizeBytes.value + AutomixCache.size(cacheRoot)
 
     fun getCacheSizeMB(): Long = getCacheSizeBytes() / (1024 * 1024)
 
     fun getCachedSongs(): List<CachedSongEntry> = _cachedSongs.value.filter { it.songId in _cachedSongIds.value }
+
+    /** Returns the latest access timestamp per entry across persisted, published, and pending in-memory updates. */
+    fun effectiveLastAccessedTimes(entries: List<CachedSongEntry>): Map<String, Long> =
+        synchronized(indexLock) {
+            entries.associate { entry ->
+                val publishedLastAccessed = entriesById[entry.songId]?.lastAccessedAt ?: Long.MIN_VALUE
+                entry.songId to maxOf(publishedLastAccessed, accessTimes.effective(entry))
+            }
+        }
+
+    /** Builds collection sorting metadata for [entries] with effective in-memory access times. */
+    fun cachedCollectionMetadata(entries: List<CachedSongEntry>): Map<String, CollectionMeta> =
+        effectiveLastAccessedTimes(entries).let { lastAccessed ->
+            entries.associate { entry ->
+                entry.songId to
+                    CollectionMeta(
+                        timestamp = entry.cachedAt,
+                        fileSize = entry.fileSize,
+                        lastAccessed = lastAccessed[entry.songId] ?: entry.lastAccessedAt,
+                    )
+            }
+        }
 
     private fun extension(
         contentType: String?,
@@ -424,30 +494,86 @@ object SongCacheManager {
         }
 
     fun capturePlayback(resource: PlaybackResource): DirectPlaybackCache.Capture? {
-        if (!automaticCachingEnabled()) return null
-        val budget = playbackCacheBudget()
+        if (!sessionCachingAllowed()) return null
+        val budget = sessionCaptureBudget()
         if (budget < 1024L) return null
         val size = resource.contentLengthBytes ?: return null
-        if (size > budget || reserveCacheBytes(size, size) < size) return null
-        return DirectPlaybackCache.begin(resource, playbackCaptureDirectory(), budget)
+        if (size > budget) return null
+        if (automaticCachingEnabled() && reserveCacheBytes(size, size) < size) return null
+        return DirectPlaybackCache.begin(resource, playbackCaptureDirectory(), budget, audioQuality = playbackAudioQuality())
     }
 
-    suspend fun prefetchPlayback(resource: PlaybackResource) {
-        try {
-            if (!automaticCachingEnabled()) return
-            if (getCachedPlaybackResource(resource.musicVideoId ?: resource.videoId, song = null) != null) return
-            val budget = playbackCacheBudget()
-            if (budget < 1024L) return
-            val size = resource.contentLengthBytes ?: return
-            if (size > budget || reserveCacheBytes(size, size) < size) return
-            PlaybackPreCache.prefetch(resource, playbackCaptureDirectory(), budget)
+    fun openCapturedPlayback(resource: PlaybackResource): CapturedPlaybackStream? {
+        if (!sessionCachingAllowed()) return null
+        return DirectPlaybackCache.openComplete(resource)
+    }
+
+    internal val mixLocalAudio get() =
+        combine(cachedSongIds, DownloadManager.downloadedFiles) { cached, downloads ->
+            cached + downloads.map { it.songId }
+        }
+
+    internal fun mixCapture(songId: String) =
+        getSessionPreCachedResource(
+            songId,
+            sessionFingerprint = GlobalYouTube.innerTube.sessionSnapshot().playbackSessionIdentityFingerprint(),
+        )
+
+    fun getSessionPreCachedResource(
+        songId: String,
+        audioQuality: AudioQuality? = playbackAudioQuality(),
+        sessionFingerprint: String? = null,
+    ): PlaybackResource? {
+        if (!sessionCachingAllowed()) return null
+        return DirectPlaybackCache.completeResource(songId, audioQuality, sessionFingerprint)
+    }
+
+    suspend fun prefetchPlayback(
+        resource: PlaybackResource,
+        audioQuality: AudioQuality? = playbackAudioQuality(),
+    ): Boolean {
+        return try {
+            if (!sessionCachingAllowed() || !resource.isDirectFile) return false
+            val targetSongId = resource.musicVideoId ?: resource.videoId
+            if (DownloadManager.isDownloaded(targetSongId) || cachedEntry(targetSongId) != null) return true
+            if (DirectPlaybackCache.hasComplete(resource)) return true
+            val budget = sessionCaptureBudget()
+            if (budget < 1024L) return false
+            val size = resource.contentLengthBytes
+            if (size != null) {
+                if (size > budget) return false
+                if (automaticCachingEnabled() && reserveCacheBytes(size, size) < size) return false
+            }
+            PlaybackPreCache.prefetch(
+                resource = resource,
+                directory = playbackCaptureDirectory(),
+                budgetBytes = budget,
+                // Upcoming tracks get only their head; the current stream completes once it plays.
+                complete = false,
+                audioQuality = audioQuality,
+                currentBudgetBytes = { if (sessionCachingAllowed()) sessionCaptureBudget() else 0L },
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            false
         }
     }
 
-    private fun automaticCachingEnabled(): Boolean =
+    private fun sessionCachingAllowed(): Boolean =
+        getMaxCacheSizeMB() != 0L &&
+            (
+                Settings.shared.devtoolsPlaybackClient == PlaybackClientCatalog.AUTOMATIC_ID ||
+                    Settings.shared.devtoolsPlaybackClient == PlaybackClientCatalog.SABR_FIRST_ID
+            )
+
+    private fun sessionCaptureBudget(): Long {
+        val configured = playbackCacheBudget()
+        if (configured < 1024L) return 0L
+        return if (automaticCachingEnabled()) configured else minOf(configured, SESSION_CAPTURE_BUDGET_BYTES)
+    }
+
+    internal fun automaticCachingEnabled(): Boolean =
         Settings.shared.songCacheEnabled && Settings.shared.devtoolsPlaybackClient == PlaybackClientCatalog.AUTOMATIC_ID
 
     private fun playbackCacheBudget(): Long {
@@ -508,7 +634,7 @@ object SongCacheManager {
         awaitReady: suspend () -> Unit = {},
     ) {
         if (resource != null && !resource.isDirectFile && !resource.isSabr) return
-        if (resource?.clientName == "local") return
+        if (resource?.isMuxedProgressive == true || resource?.clientName == "local") return
         val mvId = resource?.musicVideoId
         val targetSong =
             if (mvId != null && mvId != song.id) {
@@ -533,20 +659,18 @@ object SongCacheManager {
                             awaitReady()
                             val cacheResource =
                                 resource?.takeIf { candidate ->
-                                    candidate.expiresAt?.let { it > Clock.System.now() + 60.seconds } != false
+                                    DirectPlaybackCache.hasComplete(candidate) ||
+                                        candidate.expiresAt?.let { it > Clock.System.now() + 60.seconds } != false
                                 }
                                     ?: runCatching {
-                                        val quality =
-                                            try {
-                                                AudioQuality.valueOf(Settings.shared.audioQuality)
-                                            } catch (_: Exception) {
-                                                AudioQuality.AUTO
-                                            }
-                                        val hints = targetSong.toContentHints().copy(playbackClientOverrideId = null, sabrFirst = false)
+                                        val hints =
+                                            targetSong
+                                                .toContentHints(wantVideo = false)
+                                                .copy(playbackClientOverrideId = null, sabrFirst = false)
                                         GlobalYouTubeRepository.streamResolver?.resolveRemote(
                                             targetSong.id,
                                             hints,
-                                            quality,
+                                            playbackAudioQuality(),
                                             sourceSong = targetSong,
                                             refresh = true,
                                         )
@@ -572,7 +696,7 @@ object SongCacheManager {
                                 if (maximumCacheBytes < 0L) {
                                     MAX_THUMBNAIL_BYTES
                                 } else {
-                                    (maximumCacheBytes - getCacheSizeBytes() - audio.length()).coerceAtLeast(0L)
+                                    (maximumCacheBytes - _cacheSizeBytes.value - audio.length()).coerceAtLeast(0L)
                                 }
                             thumbnail =
                                 targetSong.thumbnail?.takeIf { it.isNotBlank() }?.let {
@@ -626,31 +750,53 @@ object SongCacheManager {
         if (jobs.putIfAbsent(targetSong.id, job) == null) job.start() else job.cancel()
     }
 
-    fun removeSongFromCache(songId: String) = removeSongsFromCache(setOf(songId))
-
     fun removeSongsFromCache(songIds: Set<String>) {
         if (songIds.isEmpty()) return
         synchronized(indexLock) {
             songIds.forEach { jobs.remove(it)?.cancel() }
-            removeCachedSongs(_cachedSongs.value, songIds, ::safeFile, ::saveAndPublish)
+            removeCachedSongs(_cachedSongs.value, songIds, ::safeFile, save = ::saveAndPublish)
         }
     }
 
-    fun cancelPendingCache() {
+    /** Drops the entry even when its file is still open (Windows); startup reconciliation deletes the leftover file. */
+    fun discardCachedSong(songId: String) {
+        synchronized(indexLock) {
+            jobs.remove(songId)?.cancel()
+            try {
+                removeCachedSongs(
+                    _cachedSongs.value,
+                    setOf(songId),
+                    ::safeFile,
+                    onDeleteFailure = { AppLogger.warning("SongCacheManager", "Could not delete a discarded cache file", it) },
+                    save = { retained -> saveAndPublish(retained.filterNot { it.songId == songId }) },
+                )
+            } catch (e: Exception) {
+                AppLogger.error("SongCacheManager", "Could not discard a cache entry", e)
+            }
+        }
+    }
+
+    fun cancelPendingCache(clearSessionCaptures: Boolean = true) {
         synchronized(indexLock) {
             jobs.values.forEach { it.cancel() }
             jobs.clear()
-            DirectPlaybackCache.clear(playbackCaptureDirectory())
+            if (clearSessionCaptures) {
+                DirectPlaybackCache.clear(playbackCaptureDirectory())
+            } else {
+                DirectPlaybackCache.retainWithin(if (sessionCachingAllowed()) sessionCaptureBudget() else 0L)
+            }
         }
     }
 
     fun clearCache() {
+        val mixCleared = AutomixCache.clear(cacheRoot)
         synchronized(indexLock) {
             DirectPlaybackCache.clear(playbackCaptureDirectory())
             jobs.values.forEach { it.cancel() }
             jobs.clear()
             removeSongsFromCache(_cachedSongs.value.mapTo(mutableSetOf()) { it.songId })
         }
+        if (!mixCleared) throw IOException("Could not delete the Mix audio cache")
     }
 
     private fun reserveCacheBytes(
@@ -684,11 +830,14 @@ object SongCacheManager {
                     requestedBytes,
                 )
             if (evictionCount > 0) {
-                entries.take(evictionCount).forEach { entry ->
-                    safeFile(entry.filePath)?.delete()
-                    entry.thumbnailPath?.let(::safeFile)?.delete()
-                }
-                saveAndPublish(entries.drop(evictionCount))
+                val candidates = entries.take(evictionCount)
+                removeCachedSongs(
+                    candidates,
+                    candidates.mapTo(mutableSetOf()) { it.songId },
+                    ::safeFile,
+                    onDeleteFailure = { AppLogger.warning("SongCacheManager", "Could not evict a cache entry", it) },
+                    save = { retained -> saveAndPublish(retained + entries.drop(evictionCount)) },
+                )
             }
             (maximum - _cacheSizeBytes.value).coerceAtLeast(0L)
         }
@@ -700,11 +849,14 @@ object SongCacheManager {
     fun release() {
         synchronized(indexLock) {
             accessSaveJob?.cancel()
-            flushAccessTimes()
+            if (indexRetryJob != null || !accessTimes.isEmpty) {
+                saveIndex(accessTimes.applyTo(_cachedSongs.value), retry = false)
+            }
         }
+        DirectPlaybackCache.clear(playbackCaptureDirectory())
         jobs.values.forEach { it.cancel() }
         jobs.clear()
-        client.close()
+        if (clientDelegate.isInitialized()) client.close()
         scope.cancel()
     }
 }
@@ -713,6 +865,7 @@ internal fun removeCachedSongs(
     entries: List<CachedSongEntry>,
     songIds: Set<String>,
     safeFile: (String) -> File?,
+    onDeleteFailure: (Exception) -> Unit = { throw it },
     save: (List<CachedSongEntry>) -> Unit,
 ) {
     var failure: Exception? = null
@@ -731,5 +884,5 @@ internal fun removeCachedSongs(
             }
         }
     save(remaining)
-    failure?.let { throw it }
+    failure?.let(onDeleteFailure)
 }

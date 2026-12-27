@@ -1,6 +1,7 @@
 """Package a native application image without changing JVM distributions."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import zipfile
 
 from verify_linux_audio import verify_linux_audio
+from toolchain import require_patched
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -25,14 +27,15 @@ MACOS_JDK_DYLIBS = (
 
 def archive(directory, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED) as output:
+    with zipfile.ZipFile(destination, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as output:
         for path in sorted(directory.rglob('*')):
             if path.is_file():
-                info = zipfile.ZipInfo(path.relative_to(directory).as_posix())
-                info.external_attr = path.stat().st_mode << 16
-                info.compress_type = zipfile.ZIP_DEFLATED
-                with path.open('rb') as source, output.open(info, 'w') as target:
-                    shutil.copyfileobj(source, target)
+                output.write(
+                    path,
+                    arcname=path.relative_to(directory).as_posix(),
+                    compress_type=zipfile.ZIP_DEFLATED,
+                    compresslevel=9,
+                )
 
 
 def validate_windows(image):
@@ -123,6 +126,13 @@ def macos_rpath(launcher):
     subprocess.run(['install_name_tool', '-add_rpath', '@executable_path/.', str(launcher)], check=True)
 
 
+def linux_identity(version):
+    # desktopApp/build.gradle.kts applies the same rule to the ID it bakes into the app.
+    if re.search(r'\+[0-9a-f]{7,}$', version):
+        return 'com.metrolist.desktop.nightly', 'Metrolist (nightly)'
+    return 'com.metrolist.desktop', 'Metrolist'
+
+
 def package(image, target, destination, version, graal=None):
     name = f'metrolist-desktop-native-{target}-{version}'
     destination.mkdir(parents=True, exist_ok=True)
@@ -131,17 +141,30 @@ def package(image, target, destination, version, graal=None):
             raise ValueError('Unsupported native package platform')
         verify_linux_audio([image])
         validate_posix(image, target)
+        app_id, app_name = linux_identity(version)
         app = destination / (name + '.AppDir')
         if app.exists():
             shutil.rmtree(app)
         (app / 'lib').mkdir(parents=True)
         shutil.copytree(image, app / 'lib/native')
+        # GTK sends the executable's name as the Wayland app ID, which must match the desktop entry's name.
+        (app / 'lib/native/Metrolist').rename(app / 'lib/native' / app_id)
         (app / 'bin').mkdir()
-        shutil.copy2(Path(__file__).with_name('linux-launcher.sh'), app / 'bin/Metrolist')
+        launcher = Path(__file__).with_name('linux-launcher.sh').read_text()
+        (app / 'bin/Metrolist').write_text(launcher.replace('/lib/native/Metrolist', f'/lib/native/{app_id}'))
         (app / 'bin/Metrolist').chmod(0o755)
         shutil.copy2(ROOT / 'scripts/linux-appimage-apprun.sh', app / 'AppRun')
         (app / 'AppRun').chmod(0o755)
-        (app / 'Metrolist.desktop').write_text('[Desktop Entry]\nType=Application\nName=Metrolist\nExec=Metrolist %u\nIcon=Metrolist\nStartupWMClass=Metrolist\nComment=Metrolist music client\nCategories=AudioVideo;Player;\nTerminal=false\nMimeType=x-scheme-handler/metrolist;x-scheme-handler/metrolist-auth;\n')
+        # AppStream validation requires the desktop file and metainfo to be named after the component ID.
+        applications = app / 'usr/share/applications'
+        applications.mkdir(parents=True)
+        (applications / f'{app_id}.desktop').write_text(f'[Desktop Entry]\nType=Application\nName={app_name}\nExec=Metrolist %u\nIcon=Metrolist\nStartupWMClass={app_id}\nComment=Metrolist music client\nCategories=AudioVideo;Player;\nTerminal=false\nMimeType=x-scheme-handler/metrolist;x-scheme-handler/metrolist-auth;\n')
+        (app / f'{app_id}.desktop').symlink_to(f'usr/share/applications/{app_id}.desktop')
+        metainfo = (ROOT / 'flatpak/com.metrolist.desktop.metainfo.xml').read_text()
+        metainfo = metainfo.replace('com.metrolist.desktop', app_id).replace('<name>Metrolist</name>', f'<name>{app_name}</name>')
+        metainfo = metainfo.replace('@VERSION@', version).replace('@DATE@', datetime.now(timezone.utc).date().isoformat())
+        (app / 'usr/share/metainfo').mkdir(parents=True)
+        (app / f'usr/share/metainfo/{app_id}.metainfo.xml').write_text(metainfo)
         shutil.copy2(ROOT / 'desktopApp/src/desktopMain/resources/logo.png', app / 'Metrolist.png')
         (app / 'resources').symlink_to('lib/native/resources', target_is_directory=True)
         output = destination / (name + '.AppImage')
@@ -211,6 +234,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--graalvm', type=Path, default=Path(os.environ['GRAALVM_HOME']) if os.environ.get('GRAALVM_HOME') else None)
     args = parser.parse_args()
+    if args.graalvm and args.platform == 'macos-arm64':
+        require_patched(args.graalvm.resolve())
     # Same precedence as Gradle: an ORG_GRADLE_PROJECT_ override beats gradle.properties.
     version = os.environ.get('ORG_GRADLE_PROJECT_appVersion') or next(line.split('=',1)[1] for line in (ROOT/'gradle.properties').read_text().splitlines() if line.startswith('appVersion='))
     output = package(args.image.resolve(), args.platform, args.output.resolve(), version, args.graalvm.resolve() if args.graalvm else None)

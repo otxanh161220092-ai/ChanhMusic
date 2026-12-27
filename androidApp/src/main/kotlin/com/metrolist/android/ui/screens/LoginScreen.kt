@@ -3,14 +3,15 @@
 package com.metrolist.android.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Message
+import android.util.AndroidRuntimeException
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -63,13 +64,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import com.metrolist.android.ui.isTrustedLoginUrl
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.innertubex.models.response.AccountsListResponse
 import com.metrolist.shared.auth.AccountDiscoveryAction
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.auth.accountDiscoveryAction
 import com.metrolist.shared.auth.selectionDataSyncId
+import com.metrolist.shared.auth.singleAccountDataSyncId
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.authentication_data_extraction_failed
 import com.metrolist.shared.generated.resources.back
@@ -81,6 +82,7 @@ import com.metrolist.shared.generated.resources.complete_sign_in
 import com.metrolist.shared.generated.resources.continue_action
 import com.metrolist.shared.generated.resources.error
 import com.metrolist.shared.generated.resources.login_failed_with_error
+import com.metrolist.shared.generated.resources.login_webview_unavailable
 import com.metrolist.shared.generated.resources.page_load_failed_with_error
 import com.metrolist.shared.generated.resources.retry
 import com.metrolist.shared.generated.resources.sign_in_on_tv
@@ -99,6 +101,8 @@ import com.metrolist.shared.ui.sanitizeDataSyncId
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.utils.BlockScreenshots
 import com.metrolist.shared.utils.Logger
+import com.metrolist.shared.youtube.logging.YtLogger
+import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -107,6 +111,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import timber.log.Timber
@@ -158,22 +165,18 @@ internal enum class LoginNavigationAction {
 
 internal fun loginNavigationAction(
     url: String,
-    scheme: String?,
     isPopup: Boolean,
-): LoginNavigationAction =
-    when {
-        isPopup && url.equals("about:blank", ignoreCase = true) -> {
-            LoginNavigationAction.LOAD_IN_CURRENT_WEBVIEW
-        }
-
-        scheme.equals("https", ignoreCase = true) && isTrustedLoginUrl(url, "https://music.youtube.com") -> {
-            if (isPopup) LoginNavigationAction.LOAD_IN_MAIN_WEBVIEW else LoginNavigationAction.LOAD_IN_CURRENT_WEBVIEW
-        }
-
-        else -> {
-            LoginNavigationAction.BLOCK
-        }
+): LoginNavigationAction {
+    if (isPopup && url.equals("about:blank", ignoreCase = true)) {
+        return LoginNavigationAction.LOAD_IN_CURRENT_WEBVIEW
     }
+    val uri = runCatching { Url(url) }.getOrNull() ?: return LoginNavigationAction.BLOCK
+    if (uri.protocol.name != "https" || uri.host.isEmpty() || uri.port != 443 || uri.user != null || uri.password != null) {
+        return LoginNavigationAction.BLOCK
+    }
+    // Workspace accounts can redirect to an institution's identity provider.
+    return if (isPopup) LoginNavigationAction.LOAD_IN_MAIN_WEBVIEW else LoginNavigationAction.LOAD_IN_CURRENT_WEBVIEW
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 private fun WebSettings.configureForLogin(userAgent: String) {
@@ -192,12 +195,10 @@ private fun WebSettings.configureForLogin(userAgent: String) {
 
 private fun WebView.disposeLoginWebView() {
     stopLoading()
-    removeJavascriptInterface("Android")
     removeAllViews()
     destroy()
 }
 
-@SuppressLint("JavascriptInterface")
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoginScreen(
@@ -213,18 +214,29 @@ fun LoginScreen(
     val coroutineScope = rememberCoroutineScope()
     var loginStage by remember { mutableStateOf(LoginStage.Authenticating) }
     var isLoading by remember { mutableStateOf(true) }
+    var onYouTubeMusic by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val loginError = stringResource(Res.string.login_failed_with_error, stringResource(Res.string.error))
     val isTv = LocalIsTv.current
     var tvWarningAccepted by remember { mutableStateOf(!isTv) }
     val tvWebViewFocusRequester = remember { FocusRequester() }
 
-    val jsInterface = remember { LoginJsInterface() }
-
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val popupWebViews = remember { mutableSetOf<WebView>() }
     var pendingAccounts by remember { mutableStateOf<List<AccountsListResponse.Account>?>(null) }
     var selectedAccount by remember { mutableStateOf<AccountsListResponse.Account?>(null) }
+
+    val webViewUnavailable = stringResource(Res.string.login_webview_unavailable)
+
+    fun createLoginWebView(context: Context): WebView? =
+        try {
+            WebView(context)
+        } catch (e: AndroidRuntimeException) {
+            Timber.tag("LoginScreen").w(e, "Could not start WebView")
+            isLoading = false
+            errorMessage = webViewUnavailable
+            null
+        }
 
     fun navigateToSignInUrl(signinUrl: String?) {
         val url = signinUrl ?: return
@@ -240,31 +252,30 @@ fun LoginScreen(
 
     suspend fun extractAuthData(webView: WebView?): AuthData? {
         val view = webView ?: return null
-        val cookie = CookieManager.getInstance().getCookie(view.url)
-
-        val visitorDataDeferred = CompletableDeferred<String?>()
-        val dataSyncIdDeferred = CompletableDeferred<String?>()
-        val authUserDeferred = CompletableDeferred<String?>()
-
-        jsInterface.onVisitorDataReceived = { vData ->
-            if (!visitorDataDeferred.isCompleted) visitorDataDeferred.complete(vData)
+        val uri = runCatching { Url(view.url ?: return null) }.getOrNull() ?: return null
+        if (uri.protocol.name != "https" || uri.host != "music.youtube.com" || uri.port != 443 || uri.user != null ||
+            uri.password != null
+        ) {
+            return null
         }
-        jsInterface.onDataSyncIdReceived = { dSyncId ->
-            if (!dataSyncIdDeferred.isCompleted) dataSyncIdDeferred.complete(dSyncId)
-        }
-        jsInterface.onAuthUserReceived = { authUser ->
-            if (!authUserDeferred.isCompleted) authUserDeferred.complete(authUser)
+        val cookie = CookieManager.getInstance().getCookie("https://music.youtube.com")
+
+        fun readConfig(key: String): Deferred<String?> {
+            val result = CompletableDeferred<String?>()
+            view.evaluateJavascript(
+                "window.location.origin === 'https://music.youtube.com' && window.yt && window.yt.config_ ? window.yt.config_.$key : null",
+            ) { value ->
+                result.complete(runCatching { (Json.parseToJsonElement(value) as? JsonPrimitive)?.contentOrNull }.getOrNull())
+            }
+            return result
         }
 
-        return try {
-            view.loadUrl("javascript:Android.onRetrieveVisitorData(window.yt && window.yt.config_ ? window.yt.config_.VISITOR_DATA : null)")
-            view.loadUrl("javascript:Android.onRetrieveDataSyncId(window.yt && window.yt.config_ ? window.yt.config_.DATASYNC_ID : null)")
-            view.loadUrl("javascript:Android.onRetrieveAuthUser(window.yt && window.yt.config_ ? window.yt.config_.SESSION_INDEX : null)")
-            awaitLoginAuthData(cookie, visitorDataDeferred, dataSyncIdDeferred, authUserDeferred)
-        } finally {
-            jsInterface.onVisitorDataReceived = null
-            jsInterface.onDataSyncIdReceived = null
-            jsInterface.onAuthUserReceived = null
+        return awaitLoginAuthData(cookie, readConfig("VISITOR_DATA"), readConfig("DATASYNC_ID"), readConfig("SESSION_INDEX")).also {
+            YtLogger.w(
+                "LoginScreen",
+                "Sign-in data cookie=${!cookie.isNullOrEmpty()} sapisid=${cookie?.contains("SAPISID=") == true} " +
+                    "extracted=${it != null}",
+            )
         }
     }
 
@@ -328,6 +339,7 @@ fun LoginScreen(
                 emptyList()
             }
 
+        YtLogger.w("LoginScreen", "Sign-in found ${accounts.size} accounts")
         when (accountDiscoveryAction(accounts.size, isSwitchingChannel)) {
             AccountDiscoveryAction.SELECT_ACCOUNT -> {
                 pendingAccounts = accounts
@@ -340,7 +352,8 @@ fun LoginScreen(
             }
 
             AccountDiscoveryAction.COMPLETE_LOGIN -> {
-                finalizeLogin(authData)
+                val dataSyncId = singleAccountDataSyncId(authData.dataSyncId, accounts)
+                finalizeLogin(authData.copy(dataSyncId = dataSyncId))
             }
         }
     }
@@ -358,9 +371,8 @@ fun LoginScreen(
         parent: WebView,
         popup: WebView,
         url: String,
-        scheme: String?,
     ): Boolean =
-        when (loginNavigationAction(url, scheme, isPopup = true)) {
+        when (loginNavigationAction(url, isPopup = true)) {
             LoginNavigationAction.LOAD_IN_CURRENT_WEBVIEW -> {
                 false
             }
@@ -390,7 +402,9 @@ fun LoginScreen(
         completeSignIn: Boolean = false,
     ) {
         val pageUri = url?.toUri() ?: return
-        if (pageUri.scheme != "https" || pageUri.host != "music.youtube.com") return
+        onYouTubeMusic = pageUri.scheme == "https" && pageUri.host == "music.youtube.com"
+        if (!onYouTubeMusic) return
+        YtLogger.w("LoginScreen", "Sign-in page loaded stage=$loginStage manual=$completeSignIn")
 
         when (loginStage) {
             LoginStage.Authenticating -> {
@@ -439,7 +453,8 @@ fun LoginScreen(
                     }
                 },
                 actions = {
-                    if (loginStage == LoginStage.BrowsingAccounts) {
+                    // Single-page navigation into YouTube Music may never finish a page load, so let the user finish sign-in.
+                    if (loginStage == LoginStage.BrowsingAccounts || (loginStage == LoginStage.Authenticating && onYouTubeMusic)) {
                         TextButton(
                             onClick = { onPageFinishedForLogin(webViewRef?.url, completeSignIn = true) },
                             enabled = !isLoading,
@@ -468,7 +483,7 @@ fun LoginScreen(
                     .fillMaxSize()
                     .padding(paddingValues),
         ) {
-            if (tvWarningAccepted) {
+            if (tvWarningAccepted && (errorMessage == null || webViewRef != null)) {
                 AndroidView(
                     modifier =
                         Modifier
@@ -487,7 +502,8 @@ fun LoginScreen(
                                 },
                             ),
                     factory = { webViewContext ->
-                        WebView(webViewContext).apply {
+                        val webView = createLoginWebView(webViewContext) ?: return@AndroidView View(webViewContext)
+                        webView.apply {
                             if (isTv) {
                                 isFocusable = true
                                 isFocusableInTouchMode = true
@@ -514,6 +530,15 @@ fun LoginScreen(
                                         onPageFinishedForLogin(url)
                                     }
 
+                                    override fun doUpdateVisitedHistory(
+                                        view: WebView,
+                                        url: String?,
+                                        isReload: Boolean,
+                                    ) {
+                                        super.doUpdateVisitedHistory(view, url, isReload)
+                                        url?.toUri()?.let { onYouTubeMusic = it.scheme == "https" && it.host == "music.youtube.com" }
+                                    }
+
                                     override fun onReceivedError(
                                         view: WebView,
                                         request: WebResourceRequest?,
@@ -537,7 +562,7 @@ fun LoginScreen(
                                     }
 
                                     private fun handleNavigation(uri: Uri): Boolean {
-                                        val action = loginNavigationAction(uri.toString(), uri.scheme, isPopup = false)
+                                        val action = loginNavigationAction(uri.toString(), isPopup = false)
                                         if (action == LoginNavigationAction.BLOCK) {
                                             Timber.tag("LoginScreen").w("Blocked sign-in navigation to %s", uri.host)
                                         }
@@ -555,7 +580,7 @@ fun LoginScreen(
                                     ): Boolean {
                                         val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                                         val popup =
-                                            WebView(view.context).apply {
+                                            createLoginWebView(view.context)?.apply {
                                                 settings.configureForLogin(view.settings.userAgentString)
                                                 webViewClient =
                                                     object : WebViewClient() {
@@ -570,7 +595,6 @@ fun LoginScreen(
                                                                     parent = view,
                                                                     popup = popupView,
                                                                     url = it,
-                                                                    scheme = it.toUri().scheme,
                                                                 )
                                                             }
                                                         }
@@ -584,18 +608,16 @@ fun LoginScreen(
                                                                 parent = view,
                                                                 popup = popupView,
                                                                 url = request.url.toString(),
-                                                                scheme = request.url.scheme,
                                                             )
                                                         }
                                                     }
-                                            }
+                                            } ?: return false
                                         popupWebViews += popup
                                         transport.webView = popup
                                         resultMsg.sendToTarget()
                                         return true
                                     }
                                 }
-                            addJavascriptInterface(jsInterface, "Android")
                             isLoading = true
                             loadUrl(
                                 if (isSwitchingChannel) {
@@ -610,7 +632,7 @@ fun LoginScreen(
                 if (isTv) {
                     LaunchedEffect(tvWarningAccepted) {
                         delay(100.milliseconds)
-                        runCatching { tvWebViewFocusRequester.requestFocus() }
+                        val _ = runCatching { tvWebViewFocusRequester.requestFocus() }
                         webViewRef?.post { webViewRef?.requestFocus(View.FOCUS_DOWN) }
                     }
                 }
@@ -752,26 +774,5 @@ fun LoginScreen(
 
     BackHandler(enabled = webViewRef?.canGoBack() == true && errorMessage == null && loginStage == LoginStage.Authenticating) {
         webViewRef?.goBack()
-    }
-}
-
-class LoginJsInterface {
-    var onVisitorDataReceived: ((String?) -> Unit)? = null
-    var onDataSyncIdReceived: ((String?) -> Unit)? = null
-    var onAuthUserReceived: ((String?) -> Unit)? = null
-
-    @JavascriptInterface
-    fun onRetrieveVisitorData(newVisitorData: String?) {
-        onVisitorDataReceived?.invoke(newVisitorData)
-    }
-
-    @JavascriptInterface
-    fun onRetrieveDataSyncId(newDataSyncId: String?) {
-        onDataSyncIdReceived?.invoke(newDataSyncId)
-    }
-
-    @JavascriptInterface
-    fun onRetrieveAuthUser(newAuthUser: String?) {
-        onAuthUserReceived?.invoke(newAuthUser)
     }
 }

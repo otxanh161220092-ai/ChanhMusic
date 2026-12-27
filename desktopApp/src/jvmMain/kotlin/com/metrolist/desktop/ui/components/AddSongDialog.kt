@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Button
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -38,8 +39,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.add
 import com.metrolist.shared.generated.resources.add_a_song
@@ -53,11 +61,14 @@ import com.metrolist.shared.generated.resources.song_already_in_playlist
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.settings.displayName
+import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.ui.components.AddSongSources
+import com.metrolist.shared.ui.components.AiBadge
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.PopupContent
+import com.metrolist.shared.ui.components.isAiLabeled
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.MdSpacing
@@ -66,13 +77,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 
 @Composable
 fun AddSongDialog(
+    isLocalPlaylist: Boolean,
     existingSongIds: Set<String>,
     onDismiss: () -> Unit,
     onAddSong: (SongItem, Boolean) -> Unit,
 ) {
+    val database = koinInject<MusicDatabase>()
     var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<SongItem>>(emptyList()) }
@@ -85,14 +99,42 @@ fun AddSongDialog(
         title = { Text(stringResource(Res.string.add_a_song)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MdSpacing.sm)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(MdSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                val searchContent: @Composable () -> Unit = {
+                    val submitSearch = {
+                        val submittedQuery = query
+                        if (submittedQuery.isNotBlank()) {
+                            searchJob?.cancel()
+                            searchJob =
+                                scope.launch {
+                                    isSearching = true
+                                    val found =
+                                        GlobalYouTubeRepository.instance
+                                            .searchFiltered(
+                                                submittedQuery,
+                                                SearchFilter.SONG,
+                                                recordSearchHistory = !Settings.shared.pauseSearchHistory,
+                                            ).items
+                                            .filterIsInstance<SongItem>()
+                                    ensureActive()
+                                    results = found
+                                    isSearching = false
+                                }
+                        }
+                    }
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .onPreviewKeyEvent { event ->
+                                    if (event.key == Key.Enter && event.type == KeyEventType.KeyDown) {
+                                        submitSearch()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
                         placeholder = { Text(stringResource(Res.string.search_songs)) },
                         leadingIcon = {
                             Icon(
@@ -111,49 +153,27 @@ fun AddSongDialog(
                             }
                         },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
                     )
-                    Button(
-                        onClick = {
-                            if (query.isBlank()) return@Button
-                            val submittedQuery = query
-                            searchJob?.cancel()
-                            searchJob =
-                                scope.launch {
-                                    isSearching = true
-                                    val found =
-                                        GlobalYouTubeRepository.instance
-                                            .searchFiltered(
-                                                submittedQuery,
-                                                SearchFilter.SONG,
-                                                recordSearchHistory = !Settings.shared.pauseSearchHistory,
-                                            ).items
-                                            .filterIsInstance<SongItem>()
-                                    ensureActive()
-                                    results = found
-                                    isSearching = false
-                                }
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(stringResource(Res.string.search))
+                    if (isSearching) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(MdSpacing.md),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ContainedLoadingIndicator()
+                        }
                     }
                 }
-                if (isSearching) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(MdSpacing.md),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ContainedLoadingIndicator()
-                    }
-                } else if (results.isNotEmpty()) {
+                AddSongSources(database, isLocalPlaylist, if (isSearching) emptyList() else results, searchContent) { songs ->
                     DragScrollableColumn(
                         modifier = Modifier.heightIn(max = 400.dp),
                         verticalArrangement = Arrangement.spacedBy(MdSpacing.xxs),
                     ) {
-                        itemsIndexed(results, key = { index, song -> "add_${song.id}_$index" }) { _, song ->
+                        itemsIndexed(songs, key = { index, song -> "add_${song.id}_$index" }) { _, song ->
                             AddSongResultRow(
                                 song = song,
                                 isDuplicate = song.id in existingSongIds,
@@ -235,18 +255,22 @@ private fun AddSongResultRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     song.title,
-                    maxLines = 1,
+                    maxLines = if (Settings.shared.multilineSongTitles) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (song.artists.isNotEmpty()) {
-                    Text(
-                        song.artists.joinToString(", ") { it.displayName },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val aiLabeled = song.isAiLabeled()
+                if (song.artists.isNotEmpty() || aiLabeled) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (aiLabeled) AiBadge(Modifier.padding(end = 4.dp))
+                        Text(
+                            song.artists.displayNames(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             Icon(MetrolistIcons.Default.Add, contentDescription = stringResource(Res.string.add))

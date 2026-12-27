@@ -41,7 +41,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -63,12 +62,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.beta_tag
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.components.CollapsingTopAppBar
 import com.metrolist.shared.ui.components.singleLineMarquee
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.settings.LocalSettingsPageHasTopBar
@@ -111,14 +110,8 @@ fun SettingsSubScreen(
                     
                 )
             } else {
-                LargeFlexibleTopAppBar(
-modifier = Modifier.fadingTopBarBackground(),
-                    title = {
-                        Text(
-                            text = title,
-                            fontWeight = MaterialTheme.typography.titleLargeEmphasized.fontWeight,
-                        )
-                    },
+                CollapsingTopAppBar(
+                    title = title,
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack, shapes = IconButtonDefaults.shapes()) {
                             Icon(MetrolistIcons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.back))
@@ -265,7 +258,7 @@ internal fun SettingsSubScreenItemRow(
                     .background(
                         color = backgroundColor,
                         shape = shape,
-                    ).tvFocusHighlight(shape)
+                    ).tvFocusHighlight(shape, outlined = true)
                     .then(
                         if (item.checked != null) {
                             Modifier.toggleable(
@@ -311,11 +304,7 @@ internal fun SettingsSubScreenItemRow(
                 Text(
                     text = if (item.isBeta) "${item.title} ${stringResource(Res.string.beta_tag)}" else item.title,
                     style =
-                        MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.W500,
-                            fontSize = 16.sp,
-                            lineHeight = 24.sp,
-                            letterSpacing = 0.15.sp,
+                        MaterialTheme.typography.bodyLarge.copy(
                             color =
                                 if (!item.enabled) {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -332,11 +321,7 @@ internal fun SettingsSubScreenItemRow(
                     Text(
                         text = desc,
                         style =
-                            MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.W400,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                letterSpacing = 0.4.sp,
+                            MaterialTheme.typography.bodyMedium.copy(
                                 color =
                                     if (!item.enabled) {
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)

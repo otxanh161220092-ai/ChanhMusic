@@ -7,18 +7,16 @@ import com.metrolist.desktop.history.HistoryEntry
 import com.metrolist.desktop.history.HistoryRepository
 import com.metrolist.desktop.history.HistoryStat
 import com.metrolist.desktop.state.content.PlaylistAlbumState
-import com.metrolist.shared.api.PlaylistSongAlreadyPresentException
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.distinctPlaylistItems
 import com.metrolist.shared.db.preserveKnownPlaylistEditability
+import com.metrolist.shared.db.readOnlyPlaylistItems
 import com.metrolist.shared.db.selectablePlaylistItems
 import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.playlist.LibraryDeletionTracker
-import com.metrolist.shared.playlist.PlaylistAddBatchResult
-import com.metrolist.shared.playlist.addSongToStoredPlaylist
-import com.metrolist.shared.playlist.addSongsToLocalPlaylist
+import com.metrolist.shared.playlist.removeSongFromStoredPlaylist
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,10 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -53,7 +48,16 @@ internal class DesktopPlaybackLibrary(
             }
         publishLocal(local)
         if (!signedIn) {
-            local
+            // Saved online playlists follow as read-only entries that only show membership.
+            local +
+                withContext(Dispatchers.IO) {
+                    val dao = database().dao()
+                    val saved = dao.playlistsByCreateDateAsc().first()
+                    val playtimes = dao.playlistLibraryStats(saved.map { it.id }).associate { it.playlistId to it.playtime }
+                    saved
+                        .readOnlyPlaylistItems(signedIn, playtimes = playtimes)
+                        .filterNot { LibraryDeletionTracker.isDeleted(it) }
+                }
         } else {
             val result = repository().getUserPlaylistsResult()
             local +
@@ -77,16 +81,15 @@ internal class DesktopPlaybackLibrary(
             repository().playlistSongIds(playlistId)
         }
     },
-    private val addLocalBatch: (suspend (String, List<SongItem>) -> PlaylistAddBatchResult)? = { playlistId, songs ->
-        addSongsToLocalPlaylist(database(), playlistId, songs)
-    },
-    private val addSong: suspend (String, SongItem, Boolean) -> Result<Unit> = { playlistId, song, local ->
-        val storedDatabase = database()
-        if (local || storedDatabase.dao().findPlaylistEntity(playlistId) != null) {
-            addSongToStoredPlaylist(storedDatabase, repository(), playlistId, song, allowDuplicate = !local)
+    private val playlistContainsSong: suspend (String, String) -> Boolean = { playlistId, songId ->
+        if (playlistId.startsWith("LP")) {
+            database().dao().checkInPlaylist(playlistId, songId) > 0
         } else {
-            repository().addToPlaylist(playlistId, song.id, allowDuplicate = true)
+            repository().playlistContainsSong(playlistId, songId)
         }
+    },
+    private val removeSong: suspend (String, SongItem) -> Result<Unit> = { playlistId, song ->
+        removeSongFromStoredPlaylist(database(), repository(), playlistId, song)
     },
 ) {
     var userPlaylists by mutableStateOf<List<PlaylistItem>>(emptyList())
@@ -144,6 +147,7 @@ internal class DesktopPlaybackLibrary(
         val generation = ++playlistRequestGeneration
         fetchUserPlaylistsJob?.cancel()
         isUserPlaylistsLoading = true
+        userPlaylists = emptyList()
         userPlaylistMembership = emptySet()
 
         fun isCurrent() = generation == playlistRequestGeneration && showAddToPlaylistSongs == songs
@@ -170,13 +174,24 @@ internal class DesktopPlaybackLibrary(
                                 async {
                                     val contains =
                                         try {
-                                            permits.withPermit { playlistSongIds(playlist.id).containsAll(selectedIds) }
+                                            permits.withPermit {
+                                                // A single song needs no full membership list; remote lookups stop at the first match.
+                                                val single = selectedIds.singleOrNull()
+                                                if (single != null) {
+                                                    playlistContainsSong(playlist.id, single)
+                                                } else {
+                                                    playlistSongIds(playlist.id).containsAll(selectedIds)
+                                                }
+                                            }
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
                                             false
                                         }
-                                    if (contains) playlist.id.removePrefix("VL") else null
+                                    val id = playlist.id.removePrefix("VL")
+                                    // Publish each match as it arrives so slow lookups never hold back the others.
+                                    if (contains && isCurrent()) userPlaylistMembership = userPlaylistMembership + id
+                                    if (contains) id else null
                                 }
                             }.awaitAll()
                             .filterNotNull()
@@ -194,128 +209,34 @@ internal class DesktopPlaybackLibrary(
             }
     }
 
-    fun addToPlaylist(
-        playlistId: String,
-        song: SongItem,
-        onResult: (Result<Unit>) -> Unit,
-    ) = addToPlaylist(playlistId, listOf(song), onResult)
-
-    fun addToPlaylists(
+    fun removeFromPlaylists(
         playlistIds: List<String>,
-        songs: List<SongItem>,
-        onPlaylistAdded: (String) -> Unit,
+        song: SongItem,
+        onPlaylistRemoved: (String) -> Unit,
         onResult: (String?, Result<Unit>) -> Unit,
     ) {
-        val destinations = playlistIds.distinct()
-
-        fun addNext(index: Int) {
-            val id = destinations.getOrNull(index) ?: return onResult(null, Result.success(Unit))
-            if (index > 0 && cancelAddition) {
-                return onResult(id, Result.failure(PlaylistAdditionStopped(0, songs.size, false)))
+        cancelAddition = false
+        scope.launch {
+            for (id in playlistIds.distinct()) {
+                if (cancelAddition) return@launch onResult(null, Result.failure(CancellationException()))
+                val result = withContext(Dispatchers.IO) { removeSong(id, song) }
+                if (result.isFailure) return@launch onResult(id, result)
+                onPlaylistRemoved(id)
+                if (PlaylistAlbumState.selectedPlaylistId == id) {
+                    PlaylistAlbumState.fetchPlaylistData(id, addToHistory = false, forceRefresh = true)
+                }
             }
-            addToPlaylist(id, songs) { result ->
-                result.fold(
-                    onSuccess = {
-                        onPlaylistAdded(id)
-                        addNext(index + 1)
-                    },
-                    onFailure = { onResult(id, Result.failure(it)) },
-                )
-            }
+            // Cancel also stops the additions that would follow the removals.
+            if (cancelAddition) return@launch onResult(null, Result.failure(CancellationException()))
+            onResult(null, Result.success(Unit))
         }
-        addNext(0)
     }
 
-    var playlistAddCompleted by mutableStateOf(0)
-        private set
-    var playlistAddTotal by mutableStateOf(0)
-        private set
     private var cancelAddition = false
 
     fun cancelPlaylistAddition() {
         cancelAddition = true
     }
-
-    fun addToPlaylist(
-        playlistId: String,
-        songs: List<SongItem>,
-        onResult: (Result<Unit>) -> Unit,
-    ) {
-        if (playlistAddTotal != 0) return onResult(Result.failure(IllegalStateException()))
-        playlistAddCompleted = 0
-        playlistAddTotal = songs.size
-        cancelAddition = false
-        scope.launch {
-            var uncertain = false
-            val result =
-                try {
-                    require(songs.isNotEmpty())
-                    val local = playlistId.startsWith("LP") || userPlaylists.any { it.id == playlistId && it.isLocal }
-                    val existingIds =
-                        if (local) {
-                            null
-                        } else {
-                            withTimeoutOrNull(PLAYLIST_ADD_TIMEOUT) { playlistSongIds(playlistId).toMutableSet() }
-                                ?: throw PlaylistAdditionStopped(0, songs.size, false)
-                        }
-                    while (playlistAddCompleted < songs.size) {
-                        currentCoroutineContext().ensureActive()
-                        if (cancelAddition) throw PlaylistAdditionStopped(playlistAddCompleted, songs.size, false)
-                        if (local && addLocalBatch != null) {
-                            val addition = addLocalBatch(playlistId, songs.subList(playlistAddCompleted, songs.size))
-                            playlistAddCompleted += addition.addedCount
-                            when (val failure = addition.failure) {
-                                null -> {}
-
-                                is PlaylistSongAlreadyPresentException -> {
-                                    playlistAddCompleted++
-                                }
-
-                                else -> {
-                                    throw failure
-                                }
-                            }
-                            continue
-                        }
-                        val song = songs[playlistAddCompleted]
-                        if (existingIds?.contains(song.id) == true) {
-                            playlistAddCompleted++
-                            continue
-                        }
-                        uncertain = true
-                        val addition =
-                            withTimeoutOrNull(PLAYLIST_ADD_TIMEOUT) { addSong(playlistId, song, local) }
-                                ?: throw PlaylistAdditionStopped(playlistAddCompleted, songs.size, true)
-                        if (addition.exceptionOrNull() !is PlaylistSongAlreadyPresentException) addition.getOrThrow()
-                        uncertain = false
-                        existingIds?.add(song.id)
-                        playlistAddCompleted++
-                    }
-                    Result.success(Unit)
-                } catch (error: CancellationException) {
-                    if (!currentCoroutineContext().isActive) throw error
-                    Result.failure(PlaylistAdditionStopped(playlistAddCompleted, songs.size, uncertain, error))
-                } catch (error: Exception) {
-                    Result.failure(
-                        error as? PlaylistAdditionStopped ?: PlaylistAdditionStopped(playlistAddCompleted, songs.size, uncertain, error),
-                    )
-                } finally {
-                    playlistAddTotal = 0
-                }
-            if (result.isSuccess && PlaylistAlbumState.selectedPlaylistId == playlistId) {
-                PlaylistAlbumState.fetchPlaylistData(playlistId, addToHistory = false, forceRefresh = true)
-            }
-            onResult(result)
-        }
-    }
 }
 
 private val PLAYLIST_LOAD_TIMEOUT = 20.seconds
-private val PLAYLIST_ADD_TIMEOUT = 60.seconds
-
-internal class PlaylistAdditionStopped(
-    val completed: Int,
-    val total: Int,
-    val uncertain: Boolean,
-    cause: Throwable? = null,
-) : Exception(cause)

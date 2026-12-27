@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,15 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.import_action_start
 import com.metrolist.shared.generated.resources.menu_paste
 import com.metrolist.shared.generated.resources.or
-import com.metrolist.shared.ui.components.ModalBottomSheet
+import com.metrolist.shared.ui.components.SheetCloseButton
+import com.metrolist.shared.ui.components.SheetHeader
+import com.metrolist.shared.ui.components.rememberModalSheetState
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import com.metrolist.shared.ui.components.rememberModalSheetState as rememberBottomSheetState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,8 +50,7 @@ internal fun ProviderChoiceDialog(
     descriptionRes: StringResource,
     linkPromptRes: StringResource,
     linkHintRes: StringResource,
-    input: String,
-    onInputChange: (String) -> Unit,
+    input: TextFieldState,
     onConnect: () -> Unit,
     onImportLink: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -55,10 +58,9 @@ internal fun ProviderChoiceDialog(
     val context = LocalContext.current
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
-    ModalBottomSheet(
+    AdaptiveModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = rememberModalSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
     ) {
         Column(
             modifier =
@@ -69,18 +71,10 @@ internal fun ProviderChoiceDialog(
                     .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.close)) }
-            }
-            Text(
-                text = stringResource(descriptionRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SheetHeader(
+                title = stringResource(titleRes),
+                supportingText = stringResource(descriptionRes),
+                actions = { SheetCloseButton(onClick = onDismiss) },
             )
             Button(
                 onClick = {
@@ -106,8 +100,7 @@ internal fun ProviderChoiceDialog(
                 HorizontalDivider(modifier = Modifier.weight(1f))
             }
             OutlinedTextField(
-                value = input,
-                onValueChange = onInputChange,
+                state = input,
                 label = { Text(stringResource(linkPromptRes)) },
                 placeholder = { Text(stringResource(linkHintRes)) },
                 trailingIcon = {
@@ -119,21 +112,21 @@ internal fun ProviderChoiceDialog(
                                     ?.getItemAt(0)
                                     ?.coerceToText(context)
                                     ?.toString()
-                            if (!text.isNullOrBlank()) onInputChange(text)
+                            if (!text.isNullOrBlank()) input.setTextAndPlaceCursorAtEnd(text)
                         },
                         shapes = ButtonDefaults.shapes(),
                     ) {
                         Text(stringResource(Res.string.menu_paste))
                     }
                 },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             )
             FilledTonalButton(
-                enabled = input.isNotBlank(),
+                enabled = input.text.isNotBlank(),
                 onClick = {
-                    val link = input
+                    val link = input.text.toString()
                     onDismiss()
                     onImportLink(link)
                 },

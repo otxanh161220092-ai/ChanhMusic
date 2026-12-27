@@ -22,6 +22,7 @@ import java.io.*
 import java.net.URL
 import java.nio.*
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -52,9 +53,13 @@ class FFmpegFrameGrabber : FrameGrabber {
         @Volatile
         private var loadingException: Exception? = null
 
+        @Volatile
+        private var loaded = false
+
         @JvmStatic
         @Throws(Exception::class)
         fun tryLoad() {
+            if (loaded) return
             loadingException?.let { throw it }
             try {
                 Loader.load(org.bytedeco.ffmpeg.global.avutil::class.java)
@@ -66,6 +71,7 @@ class FFmpegFrameGrabber : FrameGrabber {
 
                 av_jni_set_java_vm(Loader.getJavaVM(), null)
                 avformat_network_init()
+                loaded = true
             } catch (t: Throwable) {
                 val ex = t as? Exception ?: Exception("Failed to load ${FFmpegFrameGrabber::class.java}", t)
                 loadingException = ex
@@ -80,7 +86,14 @@ class FFmpegFrameGrabber : FrameGrabber {
             }
         }
 
-        private val inputStreams = Collections.synchronizedMap(HashMap<Long, InputStream>())
+        private const val AVIO_BUFFER_SIZE = 32_768
+
+        private class InputStreamEntry(
+            val stream: InputStream,
+            var buffer: ByteArray = ByteArray(AVIO_BUFFER_SIZE),
+        )
+
+        private val inputStreams = ConcurrentHashMap<Long, InputStreamEntry>()
 
         private val readCallback by lazy {
             object : Read_packet_Pointer_BytePointer_int() {
@@ -90,9 +103,14 @@ class FFmpegFrameGrabber : FrameGrabber {
                     buf_size: Int,
                 ): Int {
                     return try {
-                        val b = ByteArray(buf_size)
-                        val is_ = inputStreams[opaque?.address()] ?: return -1
-                        val size = is_.read(b, 0, buf_size)
+                        val address = opaque?.address() ?: return -1
+                        val entry = inputStreams[address] ?: return -1
+                        var b = entry.buffer
+                        if (b.size < buf_size) {
+                            b = ByteArray(buf_size)
+                            entry.buffer = b
+                        }
+                        val size = entry.stream.read(b, 0, buf_size)
                         if (size < 0) {
                             AVERROR_EOF()
                         } else {
@@ -103,7 +121,7 @@ class FFmpegFrameGrabber : FrameGrabber {
                         if (t !is InterruptedIOException &&
                             t !is kotlin.coroutines.cancellation.CancellationException
                         ) {
-                            Logger.w("FFmpegGrabber", "Error on InputStream.read(): $t")
+                            Logger.w("FFmpegGrabber", "Error on InputStream.read()", t)
                         }
                         -1
                     }
@@ -119,7 +137,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                     whence: Int,
                 ): Long {
                     return try {
-                        val is_ = inputStreams[opaque?.address()] ?: return -1
+                        val address = opaque?.address() ?: return -1
+                        val is_ = inputStreams[address]?.stream ?: return -1
                         if (is_ is SeekableMediaInput) {
                             if (whence == AVSEEK_SIZE) return is_.mediaSize ?: -1L
                             val targetPosition =
@@ -180,7 +199,7 @@ class FFmpegFrameGrabber : FrameGrabber {
                         }
                         if (whence == AVSEEK_SIZE) size else 0L
                     } catch (t: Throwable) {
-                        Logger.w("FFmpegGrabber", "Error on InputStream.reset() or skip(): $t")
+                        Logger.w("FFmpegGrabber", "Error on InputStream.reset() or skip()", t)
                         -1L
                     }
                 }
@@ -373,7 +392,7 @@ class FFmpegFrameGrabber : FrameGrabber {
             try {
                 if (closeInputStream) is_.close()
             } catch (ex: IOException) {
-                Logger.w("FFmpegGrabber", "Error on InputStream.close(): $ex")
+                Logger.w("FFmpegGrabber", "Error on InputStream.close()", ex)
             } finally {
                 inputStreamAddress?.let { inputStreams.remove(it) }
                 inputStreamAddress = null
@@ -592,6 +611,8 @@ class FFmpegFrameGrabber : FrameGrabber {
             super.sampleRate = value
         }
 
+    private fun decodedSampleRate(): Int = audio_c?.takeUnless { it.isNull }?.sample_rate() ?: 0
+
     override fun getLengthInTime(): Long = (oc?.takeUnless { it.isNull }?.duration() ?: 0L) * 1000000L / AV_TIME_BASE
 
     override fun start() {
@@ -678,8 +699,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                 oc = avformat_alloc_context()
                 avio =
                     avio_alloc_context(
-                        BytePointer(av_malloc(4096L)),
-                        4096,
+                        BytePointer(av_malloc(AVIO_BUFFER_SIZE.toLong())),
+                        AVIO_BUFFER_SIZE,
                         0,
                         oc,
                         readCallback,
@@ -695,7 +716,7 @@ class FFmpegFrameGrabber : FrameGrabber {
                 oc!!.pb(avio)
                 filename = bis.toString()
                 inputStreamAddress = oc!!.address()
-                inputStreams[inputStreamAddress!!] = bis
+                inputStreams[inputStreamAddress!!] = InputStreamEntry(bis)
             }
             val diagnosticFilename =
                 filename?.let {
@@ -795,7 +816,10 @@ class FFmpegFrameGrabber : FrameGrabber {
                 }
 
                 val vOptions = AVDictionary(null)
-                for ((key, value) in videoOptions) av_dict_set(vOptions, key, value, 0)
+                // Threading is configured directly on video_c below; passing "threads" in vOptions would overwrite it.
+                for ((key, value) in videoOptions) {
+                    if (key != "threads") av_dict_set(vOptions, key, value, 0)
+                }
 
                 val hwaccelOpt = this.options["hwaccel"]
                 var hwAccelConfigured = false
@@ -876,26 +900,29 @@ class FFmpegFrameGrabber : FrameGrabber {
                     video_c!!.thread_type(AVCodecContext.FF_THREAD_FRAME or AVCodecContext.FF_THREAD_SLICE)
                 }
 
-                var openResult = avcodec_open2(video_c, codec, vOptions)
-                if (openResult < 0 && hwAccelConfigured) {
-                    hw_device_ctx?.let {
-                        av_buffer_unref(it)
-                        it.releaseReference()
+                try {
+                    var openResult = avcodec_open2(video_c, codec, vOptions)
+                    if (openResult < 0 && hwAccelConfigured) {
+                        hw_device_ctx?.let {
+                            av_buffer_unref(it)
+                            it.releaseReference()
+                        }
+                        hw_device_ctx = null
+                        get_format_callback?.releaseReference()
+                        get_format_callback = null
+                        isHardwareAccelerated = false
+                        hardwareDeviceName = null
+                        video_c!!.hw_device_ctx(null)
+                        video_c!!.get_format(null)
+                        video_c!!.thread_count(softwareVideoDecoderThreadCount(Runtime.getRuntime().availableProcessors()))
+                        video_c!!.thread_type(AVCodecContext.FF_THREAD_FRAME or AVCodecContext.FF_THREAD_SLICE)
+                        openResult = avcodec_open2(video_c, codec, vOptions)
                     }
-                    hw_device_ctx = null
-                    get_format_callback?.releaseReference()
-                    get_format_callback = null
-                    isHardwareAccelerated = false
-                    hardwareDeviceName = null
-                    video_c!!.hw_device_ctx(null)
-                    video_c!!.get_format(null)
-                    video_c!!.thread_count(softwareVideoDecoderThreadCount(Runtime.getRuntime().availableProcessors()))
-                    video_c!!.thread_type(AVCodecContext.FF_THREAD_FRAME or AVCodecContext.FF_THREAD_SLICE)
-                    openResult = avcodec_open2(video_c, codec, vOptions)
+                    if (openResult < 0) throw Exception("avcodec_open2() error $openResult: Could not open video codec.")
+                    FFmpegLogCallback.logRejectedOptions(vOptions, "avcodec_open2")
+                } finally {
+                    av_dict_free(vOptions)
                 }
-                if (openResult < 0) throw Exception("avcodec_open2() error $openResult: Could not open video codec.")
-                FFmpegLogCallback.logRejectedOptions(vOptions, "avcodec_open2")
-                av_dict_free(vOptions)
 
                 if (video_c!!.time_base().num() > 1000 && video_c!!.time_base().den() == 1) video_c!!.time_base().den(1000)
 
@@ -924,11 +951,14 @@ class FFmpegFrameGrabber : FrameGrabber {
                 }
 
                 val aOptions = AVDictionary(null)
-                for ((key, value) in audioOptions) av_dict_set(aOptions, key, value, 0)
-                audio_c!!.thread_count(1)
-                if (avcodec_open2(audio_c, codec, aOptions) < 0) throw Exception("avcodec_open2() error: Could not open audio codec.")
-                FFmpegLogCallback.logRejectedOptions(aOptions, "avcodec_open2")
-                av_dict_free(aOptions)
+                try {
+                    for ((key, value) in audioOptions) av_dict_set(aOptions, key, value, 0)
+                    audio_c!!.thread_count(1)
+                    if (avcodec_open2(audio_c, codec, aOptions) < 0) throw Exception("avcodec_open2() error: Could not open audio codec.")
+                    FFmpegLogCallback.logRejectedOptions(aOptions, "avcodec_open2")
+                } finally {
+                    av_dict_free(aOptions)
+                }
 
                 samples_frame = av_frame_alloc()
                 if (samples_frame == null) throw Exception("av_frame_alloc() error: Could not allocate audio frame.")
@@ -1266,10 +1296,11 @@ class FFmpegFrameGrabber : FrameGrabber {
                 planar_dst_ptr_u!!.setDirectAddress(uAddress, (uStride * chromaH).toLong())
                 planar_dst_ptr_v!!.setDirectAddress(vAddress, (vStride * chromaH).toLong())
 
-                if (planar_src_data == null) planar_src_data = PointerPointer<BytePointer>(4).retainReference()
-                if (planar_src_linesize == null) planar_src_linesize = IntPointer(4).retainReference()
-                if (planar_dst_data == null) planar_dst_data = PointerPointer<BytePointer>(4).retainReference()
-                if (planar_dst_linesize == null) planar_dst_linesize = IntPointer(4).retainReference()
+                // A Long size: IntPointer(4) with an Int picks the vararg constructor and holds one int, which put(3) overruns.
+                if (planar_src_data == null) planar_src_data = PointerPointer<BytePointer>(4L).retainReference()
+                if (planar_src_linesize == null) planar_src_linesize = IntPointer(4L).retainReference()
+                if (planar_dst_data == null) planar_dst_data = PointerPointer<BytePointer>(4L).retainReference()
+                if (planar_dst_linesize == null) planar_dst_linesize = IntPointer(4L).retainReference()
 
                 planar_src_data!!.put(0L, srcData0)
                 planar_src_data!!.put(1L, srcData1)
@@ -1495,7 +1526,37 @@ class FFmpegFrameGrabber : FrameGrabber {
         keyFrames: Boolean,
     ): Frame? = grabFrame(doAudio, doVideo, doProcessing, keyFrames, true)
 
+    /** Returns the samples the resampler still holds once the decoder has run dry, so a converted stream keeps its end. */
     @Synchronized
+    private fun flushResampledSamples(): Boolean {
+        val ctx = samples_convert_ctx ?: return false
+        val ptrsOut = samples_ptr_out ?: return false
+        val bufsOut = samples_buf_out ?: return false
+        val ptrOut = plane_ptr ?: return false
+        val planesOut = ptrsOut.size
+        if (planesOut > ptrOut.capacity()) return false
+        val bytesPerSample = av_get_bytes_per_sample(samples_format)
+        if (bytesPerSample <= 0) return false
+        val channelsPerPlane = if (planesOut > 1) 1 else samples_channels
+        val firstPlane = ptrsOut[0] ?: return false
+        val capacity = (firstPlane.capacity() / (bytesPerSample.toLong() * channelsPerPlane)).toInt()
+        val pending = swr_get_out_samples(ctx, 0)
+        if (pending <= 0 || capacity <= 0) return false
+        for (i in 0 until planesOut) ptrOut.put(i.toLong(), ptrsOut[i]?.position(0L))
+        val ret = swr_convert(ctx, ptrOut, minOf(pending, capacity), null as PointerPointer<*>?, 0)
+        if (ret <= 0) return false
+        val outLimit = ret * channelsPerPlane
+        for (i in 0 until planesOut) {
+            ptrsOut[i]?.position(0L)?.limit(outLimit.toLong())
+            bufsOut[i]?.position(0)?.limit(outLimit)
+        }
+        frame!!.sampleRate = sampleRate
+        frame!!.audioChannels = samples_channels
+        frame!!.samples = bufsOut
+        frame!!.opaque = null
+        return true
+    }
+
     fun grabFrame(
         doAudio: Boolean,
         doVideo: Boolean,
@@ -1631,7 +1692,10 @@ class FFmpegFrameGrabber : FrameGrabber {
                         if (ret == AVERROR_EAGAIN() || ret == AVERROR_EOF()) {
                             if (pkt!!.data() == null && pkt!!.size() == 0) {
                                 pkt!!.stream_index(-1)
-                                return null
+                                if (!doProcessing || !flushResampledSamples()) return null
+                                frame!!.timestamp = _timestamp
+                                frame!!.type = Frame.Type.AUDIO
+                                return frame
                             } else {
                                 readPacket = true
                                 break
@@ -1728,6 +1792,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                     }
                     video_c?.let { avcodec_flush_buffers(it) }
                     audio_c?.let { avcodec_flush_buffers(it) }
+                    // Drop samples the resampler still holds from before the seek.
+                    samples_convert_ctx?.let { swr_init(it) }
                     pkt?.let {
                         if (it.stream_index() != -1) {
                             av_packet_unref(it)
@@ -1746,8 +1812,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                 var frameDuration = 0.0
                 if (seekFrame.type == Frame.Type.VIDEO && frameRate > 0) {
                     frameDuration = AV_TIME_BASE / frameRate
-                } else if (seekFrame.samples != null && samples_frame != null && sampleRate > 0) {
-                    frameDuration = AV_TIME_BASE * samples_frame!!.nb_samples() / sampleRate.toDouble()
+                } else if (seekFrame.samples != null && samples_frame != null && decodedSampleRate() > 0) {
+                    frameDuration = AV_TIME_BASE * samples_frame!!.nb_samples() / decodedSampleRate().toDouble()
                 }
 
                 if (frameDuration > 0.0) {
@@ -1767,8 +1833,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                     frameDuration = 0.0
                     if (seekFrame.type == Frame.Type.VIDEO && frameRate > 0) {
                         frameDuration = AV_TIME_BASE / frameRate
-                    } else if (seekFrame.samples != null && samples_frame != null && sampleRate > 0) {
-                        frameDuration = AV_TIME_BASE * samples_frame!!.nb_samples() / sampleRate.toDouble()
+                    } else if (seekFrame.samples != null && samples_frame != null && decodedSampleRate() > 0) {
+                        frameDuration = AV_TIME_BASE * samples_frame!!.nb_samples() / decodedSampleRate().toDouble()
                     }
 
                     var delta = 0.0
@@ -1790,6 +1856,8 @@ class FFmpegFrameGrabber : FrameGrabber {
                 }
                 video_c?.let { avcodec_flush_buffers(it) }
                 audio_c?.let { avcodec_flush_buffers(it) }
+                // Drop samples the resampler still holds from before the seek.
+                samples_convert_ctx?.let { swr_init(it) }
                 pkt?.let {
                     if (it.stream_index() != -1) {
                         av_packet_unref(it)

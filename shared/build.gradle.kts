@@ -3,10 +3,11 @@
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -26,6 +27,8 @@ import java.util.Base64
 import java.util.Locale
 import java.util.Properties
 import java.util.zip.ZipFile
+import javax.xml.stream.XMLInputFactory
+import javax.xml.stream.XMLStreamConstants
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -42,6 +45,10 @@ compose {
     }
 }
 
+composeCompiler {
+    includeTraceMarkers.set(false)
+}
+
 configurations.matching { it.name.startsWith("desktop") }.configureEach {
     exclude(group = "org.jetbrains.kotlin", module = "kotlin-reflect")
 }
@@ -55,6 +62,9 @@ val jdkVendor =
     }
 
 val ffmpegVersion = "8.1.2-1.5.14"
+val cachedFfmpegJar = providers.environmentVariable("METROLIST_FFMPEG_JAR").orNull?.let(::File)
+val isCi = providers.environmentVariable("CI").orNull == "true"
+val useBytedecoFfmpeg = cachedFfmpegJar == null && !isCi
 val javacppPlatform =
     System.getProperty("org.bytedeco.javacpp.platform") ?: run {
         val osName = System.getProperty("os.name").lowercase()
@@ -73,13 +83,15 @@ val javacppPlatform =
 val ffmpegNativeSource = configurations.create("ffmpegNativeSource") { isTransitive = false }
 // Bytedeco publishes no windows-arm64 natives; build its JNI libraries from the platform-neutral preset classes instead.
 val windowsArm64FfmpegClasspath =
-    if (javacppPlatform == "windows-arm64") {
+    if (useBytedecoFfmpeg && javacppPlatform == "windows-arm64") {
         configurations.create("windowsArm64FfmpegClasspath") { isTransitive = false }.also {
             dependencies.add(it.name, "org.bytedeco:ffmpeg:$ffmpegVersion")
             dependencies.add(it.name, "org.bytedeco:javacpp:${ffmpegVersion.substringAfter('-')}")
         }
     } else {
-        dependencies.add(ffmpegNativeSource.name, "org.bytedeco:ffmpeg:$ffmpegVersion:$javacppPlatform")
+        if (useBytedecoFfmpeg) {
+            dependencies.add(ffmpegNativeSource.name, "org.bytedeco:ffmpeg:$ffmpegVersion:$javacppPlatform")
+        }
         null
     }
 val ffmpegNativeSourceJar = ffmpegNativeSource.elements.map { it.single().asFile }
@@ -89,6 +101,7 @@ interface ArchiveOps {
     val archiveOperations: ArchiveOperations
 }
 val archiveOps = objects.newInstance<ArchiveOps>().archiveOperations
+
 val windowsArm64FfmpegNatives =
     windowsArm64FfmpegClasspath?.incoming?.files?.let { classpath ->
         val java =
@@ -135,12 +148,32 @@ val desktopFfmpegNatives =
     tasks.register<Jar>("desktopFfmpegNatives") {
         // JavaCPP caches natives by JAR name; keep old cached audio libraries out of the new extraction directory.
         val audioSuffix = if (javacppPlatform.startsWith("linux-")) "-system-audio" else ""
-        archiveFileName.set("ffmpeg-$ffmpegVersion-$javacppPlatform$audioSuffix.jar")
+        check(cachedFfmpegJar != null || !isCi) {
+            "CI desktop jobs must run the .github/actions/desktop-ffmpeg action before Gradle to set METROLIST_FFMPEG_JAR"
+        }
+        if (cachedFfmpegJar != null) {
+            check(cachedFfmpegJar.isFile) { "METROLIST_FFMPEG_JAR does not point to a file: $cachedFfmpegJar" }
+        }
+        val cacheSuffix =
+            cachedFfmpegJar
+                ?.nameWithoutExtension
+                ?.substringAfter("ffmpeg-$ffmpegVersion-$javacppPlatform-")
+                ?.let {
+                    "-minimal-$it"
+                }.orEmpty()
+        archiveFileName.set("ffmpeg-$ffmpegVersion-$javacppPlatform$cacheSuffix$audioSuffix.jar")
         destinationDirectory.set(layout.buildDirectory.dir("platform-libs"))
         isPreserveFileTimestamps = false
         isReproducibleFileOrder = true
         manifest.attributes["Multi-Release"] = "true"
-        if (windowsArm64FfmpegNatives != null) {
+        if (cachedFfmpegJar != null) {
+            from(archiveOps.zipTree(cachedFfmpegJar)) {
+                exclude("META-INF/MANIFEST.MF")
+                if (javacppPlatform.startsWith("linux-")) {
+                    exclude("**/libasound.so*", "**/libpulse*.so*", "**/libjack*.so*", "**/libpipewire-*.so*", "**/libspa-*.so*")
+                }
+            }
+        } else if (windowsArm64FfmpegNatives != null) {
             from(windowsArm64FfmpegNatives)
         } else {
             from(ffmpegNativeSourceJar.map(archiveOps::zipTree)) {
@@ -160,6 +193,12 @@ dependencies.add(icu4jSource.name, "com.ibm.icu:icu4j:79.1")
 val icu4jSourceJar = icu4jSource.elements.map { it.single().asFile }
 val desktopIcu4j =
     tasks.register<Jar>("desktopIcu4j") {
+        // DecimalFormatSymbols reads curr/ during NumberFormat initialization inside RelativeDateTimeFormatter.
+        val excludedDataDirs = listOf("brkitr", "coll", "lang", "rbnf", "region", "translit", "unit", "zone")
+        val excludedDataFiles =
+            listOf("unames.icu", "zoneinfo64.res", "metaZones.res", "uts46.nrm", "confusables*.cfu", "*.spp", "nfkc*.nrm")
+        inputs.property("excludedDataDirs", excludedDataDirs)
+        inputs.property("excludedDataFiles", excludedDataFiles)
         archiveFileName.set("icu4j-79.1-relative-dates.jar")
         destinationDirectory.set(layout.buildDirectory.dir("platform-libs"))
         isPreserveFileTimestamps = false
@@ -167,8 +206,8 @@ val desktopIcu4j =
         from(icu4jSourceJar.map(archiveOps::zipTree)) {
             exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
             val data = "com/ibm/icu/impl/data/icudata"
-            listOf("brkitr", "coll", "lang", "rbnf", "region", "translit", "unit", "zone").forEach { exclude("$data/$it/**") }
-            listOf("unames.icu", "zoneinfo64.res", "uts46.nrm", "confusables*.cfu", "*.spp", "nfkc*.nrm").forEach { exclude("$data/$it") }
+            excludedDataDirs.forEach { exclude("$data/$it/**") }
+            excludedDataFiles.forEach { exclude("$data/$it") }
         }
     }
 
@@ -246,13 +285,38 @@ tasks.matching { it.name == "lintAnalyzeAndroidHostTest" || it.name == "generate
 
 val appVersion = providers.gradleProperty("appVersion").get()
 val innerTubeXVersion = providers.gradleProperty("innerTubeXVersion").get()
+val bundledLanguageXmlFactory =
+    XMLInputFactory.newInstance().apply {
+        setProperty(XMLInputFactory.SUPPORT_DTD, false)
+        setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
+    }
+
+fun catalogHasEntries(catalog: File): Boolean =
+    catalog.inputStream().buffered().use { stream ->
+        val reader = bundledLanguageXmlFactory.createXMLStreamReader(stream)
+        try {
+            while (reader.hasNext()) {
+                if (reader.next() == XMLStreamConstants.START_ELEMENT) {
+                    val name = reader.localName
+                    if (name == "string" || name == "plurals") return true
+                }
+            }
+            false
+        } finally {
+            reader.close()
+        }
+    }
+
 val bundledLanguageTags =
     file("src/commonMain/composeResources")
         .listFiles()
         .orEmpty()
         .asSequence()
         .filter { it.isDirectory && it.name.startsWith("values-") && it.name != "values-xml" }
-        .map { directory ->
+        .filter { directory ->
+            val catalog = File(directory, "strings.xml").takeIf(File::isFile) ?: return@filter false
+            catalogHasEntries(catalog)
+        }.map { directory ->
             val qualifier = directory.name.removePrefix("values-")
             val languageTag =
                 if (qualifier.startsWith("b+")) {
@@ -270,7 +334,7 @@ kotlin {
     android {
         namespace = "com.metrolist.shared"
         compileSdk {
-            version = release(37) { minorApiLevel = 1 }
+            version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 24
         androidResources.enable = true
@@ -295,6 +359,9 @@ kotlin {
         iosTarget.compilations.getByName("main").cinterops.create("playbackObservation") {
             definitionFile.set(project.file("src/iosMain/cinterop/playbackObservation.def"))
         }
+        iosTarget.compilations.getByName("main").cinterops.create("deviceCrypto") {
+            definitionFile.set(project.file("src/iosMain/cinterop/deviceCrypto.def"))
+        }
         iosTarget.binaries.framework {
             baseName = "Shared"
             isStatic = true
@@ -302,9 +369,9 @@ kotlin {
         }
     }
 
+    // Android compilation accepts any JDK 25: F-Droid builds with Debian's OpenJDK.
     jvmToolchain {
         languageVersion.set(JavaLanguageVersion.of(25))
-        vendor.set(jdkVendor)
     }
     applyDefaultHierarchyTemplate()
 
@@ -315,7 +382,7 @@ kotlin {
         }
         getByName("commonMain") {
             dependencies {
-                implementation("com.github.nyxiereal.glyphmind:glyphmind:0.1.1")
+                implementation("com.github.nyxiereal.glyphmind:glyphmind:0.3.0")
                 api("com.github.MetrolistGroup.innertubex:innertubex:$innerTubeXVersion")
                 api(libs.runtime)
                 implementation(libs.haze)
@@ -339,6 +406,7 @@ kotlin {
                 implementation(libs.ktor.serialization.json)
 
                 implementation(libs.kotlinx.serialization.json)
+                implementation(libs.kaml)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.datetime)
 
@@ -380,7 +448,7 @@ kotlin {
         getByName("androidHostTest") {
             dependsOn(jvmSharedTest)
             dependencies {
-                implementation("org.robolectric:robolectric:4.18")
+                implementation(libs.robolectric)
             }
         }
         getByName("androidDeviceTest") {
@@ -393,14 +461,30 @@ kotlin {
                 dependsOn(getByName("commonMain"))
                 dependencies {
                     implementation(project(":listenTogetherProto"))
+                    compileOnly(libs.sentry)
                     implementation(libs.ktor.client.logging)
                     implementation(libs.ktor.client.cio)
+                    implementation(libs.beatweave.analysis)
+                    // Metrolist runs its own model, so BeatWeave's ONNX Runtime and its 28 MB of natives stay out.
+                    implementation(
+                        libs.beatweave.learned.beats
+                            .get()
+                            .toString(),
+                    ) {
+                        exclude(group = "com.microsoft.onnxruntime")
+                    }
                     implementation(libs.okhttp)
                 }
             }
         getByName("androidMain") {
             dependsOn(jvmSharedMain)
             dependencies {
+                api(libs.androidx.compose.animation)
+                api(libs.androidx.compose.foundation)
+                api(libs.androidx.compose.material.ripple)
+                api(libs.androidx.compose.material3)
+                api(libs.androidx.compose.runtime)
+                api(libs.androidx.compose.ui)
                 implementation(libs.multiplatform.settings.coroutines)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.browser)
@@ -414,10 +498,18 @@ kotlin {
                 implementation(libs.media3.exoplayer)
                 implementation(libs.media3.common)
                 implementation(libs.media3.datasource)
+                implementation(libs.media3.okhttp)
+                implementation(project(":opusDecoder"))
             }
         }
+        // Desktop and iOS both render through Skia.
+        val skikoMain =
+            create("skikoMain") {
+                dependsOn(getByName("commonMain"))
+            }
         getByName("desktopMain") {
             dependsOn(jvmSharedMain)
+            dependsOn(skikoMain)
             dependencies {
                 implementation(libs.compose.desktop)
                 implementation(files(desktopIcu4j))
@@ -442,13 +534,14 @@ kotlin {
             }
         }
         getByName("iosMain") {
+            dependsOn(skikoMain)
             dependencies {
                 implementation("io.coil-kt.coil3:coil-network-ktor3:${libs.versions.coil.get()}") {
                     exclude(group = "org.jetbrains.skiko", module = "skiko")
                 }
                 implementation(libs.ktor.client.darwin)
                 implementation(libs.sqlite.bundled)
-                implementation("no.synth:kmp-zip:2.1.0")
+                implementation("no.synth:kmp-zip:3.0.0")
             }
         }
     }
@@ -465,7 +558,12 @@ kotlin {
 }
 
 val reflectionFreeTestSuites =
-    listOf("*LocalDeviceServerTest", "*DeviceConnectManagerIntegrationTest", "*ListenTogetherManagerLifecycleTest")
+    listOf(
+        "*LocalDeviceServerTest",
+        "*DeviceConnectManagerIntegrationTest",
+        "*ListenTogetherManagerLifecycleTest",
+        "*RemoteApiServerTest",
+    )
 
 tasks.named<Test>("desktopTest") {
     filter { reflectionFreeTestSuites.forEach(::excludeTestsMatching) }
@@ -486,30 +584,187 @@ tasks.named<Test>("desktopTest") {
     )
 }
 
-val prepareComposeResourceAliases =
-    tasks.register<Sync>("prepareComposeResourceAliases") {
-        val catalog = layout.projectDirectory.dir("src/commonMain/composeResources")
-        from(catalog)
-        mapOf("in" to "id", "iw" to "he").forEach { (legacy, modern) ->
-            from(catalog.dir("values-$legacy")) { into("values-$modern") }
-        }
-        into(layout.buildDirectory.dir("generated/composeResourceAliases"))
-    }
-
 compose.resources {
     packageOfResClass = "com.metrolist.shared.generated.resources"
     publicResClass = true
-    customDirectory("commonMain", layout.dir(prepareComposeResourceAliases.map { it.destinationDir }))
 }
 
 tasks.matching { it.name == "generateResourceAccessorsForCommonMain" }.configureEach {
     outputs.cacheIf { true }
+    // Compose repeats the same qualifier sets and paths for every translated string and emits a
+    // distinct `by lazy { ... }` lambda per resource. Pack each (catalogIndex, offset, size) triple
+    // into an ASCII VLQ string literal and delegate through shared helpers so Kotlin, D8 and R8 do
+    // not compile or desugar thousands of per-string lambdas and integer vararg lists.
+    doLast {
+        val catalogs = linkedMapOf<String, Int>()
+        val aliases = mapOf("in" to "id", "iw" to "he")
+        val lazyResource =
+            Regex(
+                """by\s+lazy\s*\{\s*(StringResource|PluralStringResource)\(\s*"([^"]+)",\s*"([^"]+)",\s*setOf\(\n((?: +ResourceItem\(.+\),\n)+) +\)\s*\)\s*\}""",
+            )
+        val item = Regex("""ResourceItem\((setOf\(.*\)), ("[^"]+\.cvr"), (\d+), (\d+)\),""")
+
+        fun appendVlq(
+            value: Long,
+            out: StringBuilder,
+        ) {
+            require(value >= 0L) { "Negative Compose resource value: $value" }
+            var remaining = value
+            while (true) {
+                var chunk = (remaining and 31L).toInt()
+                remaining = remaining ushr 5
+                if (remaining != 0L) chunk = chunk or 32
+                out.append((if (chunk <= 42) chunk + 48 else chunk + 54).toChar())
+                if (remaining == 0L) break
+            }
+        }
+
+        val sources =
+            outputs.files.asFileTree
+                .matching { include("**/String*.commonMain.kt", "**/Plurals*.commonMain.kt") }
+                .sortedBy { it.name }
+        sources.forEach { source ->
+            val code = source.readText()
+            val compact =
+                lazyResource.replace(code) { match ->
+                    val type = match.groupValues[1]
+                    val id = match.groupValues[2]
+                    val key = match.groupValues[3]
+                    val prefix = if (type == "StringResource") "string:" else "plurals:"
+                    check(id == "$prefix$key") { "Unexpected Compose resource id '$id' for key '$key' in ${source.name}" }
+                    val encoded = StringBuilder()
+                    match.groupValues[4].trim().lines().forEach { line ->
+                        val (qualifiers, path, offsetStr, sizeStr) =
+                            requireNotNull(item.matchEntire(line.trim())) { "Unexpected Compose resource in ${source.name}" }
+                                .destructured
+                        val offset = offsetStr.toLong()
+                        val size = sizeStr.toLong()
+                        val typed = qualifiers.replaceFirst("setOf(", "setOf<Qualifier>(")
+
+                        fun appendEntry(locale: String) {
+                            val index = catalogs.getOrPut("$locale to $path") { catalogs.size }
+                            appendVlq(index.toLong(), encoded)
+                            appendVlq(offset, encoded)
+                            appendVlq(size, encoded)
+                        }
+                        // The JVM and Apple platforms can use different names for the same locale.
+                        val legacy = path.substringAfter("values-").substringBefore('/')
+                        val modern = aliases[legacy]
+                        if (modern == null) {
+                            appendEntry(typed)
+                        } else {
+                            val alternate = typed.replace("\"$legacy\"", "\"$modern\"")
+                            check(alternate != typed) { "Missing language qualifier for $path" }
+                            appendEntry(alternate)
+                            appendEntry(typed)
+                        }
+                    }
+                    val helper = if (type == "StringResource") "lazyString" else "lazyPlurals"
+                    "by $helper(\"$key\", \"$encoded\")"
+                }
+            check("ResourceItem(" !in compact) { "Unrecognized Compose string accessor in ${source.name}" }
+            source.writeText(compact)
+        }
+        check(catalogs.isNotEmpty()) { "No Compose string catalogs found" }
+        val first = sources.first()
+        val firstText = first.readText()
+        val extraImports =
+            buildString {
+                appendLine("import org.jetbrains.compose.resources.Qualifier")
+                appendLine("import org.jetbrains.compose.resources.ResourceItem")
+                if ("import org.jetbrains.compose.resources.StringResource" !in firstText) {
+                    appendLine("import org.jetbrains.compose.resources.StringResource")
+                }
+                if ("import org.jetbrains.compose.resources.PluralStringResource" !in firstText) {
+                    appendLine("import org.jetbrains.compose.resources.PluralStringResource")
+                }
+            }.trimEnd()
+        val code =
+            firstText.replace(
+                "import org.jetbrains.compose.resources.ResourceItem",
+                extraImports,
+            )
+        first.writeText(
+            code +
+                """
+
+                private val stringCatalogs = arrayOf<Pair<Set<Qualifier>, String>>(
+                    ${catalogs.keys.joinToString(",\n                    ")}
+                )
+
+                internal fun lazyString(key: String, encoded: String): Lazy<StringResource> =
+                    lazy { StringResource("string:${'$'}key", key, stringItems(encoded)) }
+
+                internal fun lazyPlurals(key: String, encoded: String): Lazy<PluralStringResource> =
+                    lazy { PluralStringResource("plurals:${'$'}key", key, stringItems(encoded)) }
+
+                internal fun stringItems(encoded: String): Set<ResourceItem> {
+                    val items = LinkedHashSet<ResourceItem>()
+                    var i = 0
+                    val length = encoded.length
+                    while (i < length) {
+                        var index = 0
+                        var shift = 0
+                        while (true) {
+                            val c = encoded[i++].code
+                            val digit = if (c >= 97) c - 54 else c - 48
+                            index = index or ((digit and 31) shl shift)
+                            if ((digit and 32) == 0) break
+                            shift += 5
+                        }
+                        var offset = 0L
+                        shift = 0
+                        while (true) {
+                            val c = encoded[i++].code
+                            val digit = if (c >= 97) c - 54 else c - 48
+                            offset = offset or ((digit and 31).toLong() shl shift)
+                            if ((digit and 32) == 0) break
+                            shift += 5
+                        }
+                        var size = 0L
+                        shift = 0
+                        while (true) {
+                            val c = encoded[i++].code
+                            val digit = if (c >= 97) c - 54 else c - 48
+                            size = size or ((digit and 31).toLong() shl shift)
+                            if ((digit and 32) == 0) break
+                            shift += 5
+                        }
+                        val (qualifiers, path) = stringCatalogs[index]
+                        items.add(ResourceItem(qualifiers, path, offset, size))
+                    }
+                    return items
+                }
+                """.trimIndent() + "\n",
+        )
+    }
 }
 
 val localPropertiesFile = rootProject.file("local.properties")
 val localProperties = Properties()
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
+}
+
+val lastFmPropertiesFile = rootProject.file("lastfm.properties")
+val lastFmProperties = Properties()
+if (lastFmPropertiesFile.exists()) {
+    lastFmPropertiesFile.inputStream().use { lastFmProperties.load(it) }
+}
+val committedLastFmKey = lastFmProperties.getProperty("LASTFM_API_KEY").orEmpty().trim()
+val committedLastFmSecret = lastFmProperties.getProperty("LASTFM_SECRET").orEmpty().trim()
+
+// Shared BuildConfig is generated once. Gradle expands abbreviations and aggregate tasks
+// before this callback, so mixed builds use the reproducible values for every target.
+val buildsFoss = objects.property<Boolean>()
+gradle.taskGraph.whenReady {
+    val foss = hasTask(":androidApp:compileFossReleaseKotlin")
+    if (foss) {
+        require(committedLastFmKey.isNotEmpty() && committedLastFmSecret.isNotEmpty()) {
+            "lastfm.properties must define LASTFM_API_KEY and LASTFM_SECRET for the FOSS build"
+        }
+    }
+    buildsFoss.set(foss)
 }
 
 val generateBuildConfig =
@@ -520,7 +775,7 @@ val generateBuildConfig =
                 .get()
                 .asFile
 
-        inputs.files(localPropertiesFile)
+        inputs.files(localPropertiesFile, lastFmPropertiesFile)
 
         val lastFmKey =
             providers
@@ -528,7 +783,7 @@ val generateBuildConfig =
                 .filter { it.isNotEmpty() }
                 .orElse(providers.environmentVariable("LASTFM_API_KEY").filter { it.isNotEmpty() })
                 .orElse(providers.provider { localProperties.getProperty("LASTFM_API_KEY").orEmpty() }.filter { it.isNotEmpty() })
-                .orElse(providers.provider { "" })
+                .orElse(committedLastFmKey)
                 .get()
                 .trim()
         val lastFmSecret =
@@ -537,13 +792,12 @@ val generateBuildConfig =
                 .filter { it.isNotEmpty() }
                 .orElse(providers.environmentVariable("LASTFM_SECRET").filter { it.isNotEmpty() })
                 .orElse(providers.provider { localProperties.getProperty("LASTFM_SECRET").orEmpty() }.filter { it.isNotEmpty() })
-                .orElse(providers.provider { "" })
+                .orElse(committedLastFmSecret)
                 .get()
                 .trim()
-        val isIzzyTask = gradle.startParameter.taskNames.any { it.contains("Izzy", ignoreCase = true) }
         val isReleaseTask =
             gradle.startParameter.taskNames.any { name ->
-                name.contains("Izzy", ignoreCase = true) ||
+                name.contains("Foss", ignoreCase = true) ||
                     name.contains("Release", ignoreCase = true) ||
                     name.contains("Benchmark", ignoreCase = true) ||
                     (name.contains("package", ignoreCase = true) && !name.contains("Debug", ignoreCase = true)) ||
@@ -597,24 +851,14 @@ val generateBuildConfig =
                 "LYPRIO_HMAC_KEY must be a base64-encoded 32-byte key"
             }
         }
-        inputs.property("lastFmKey", lastFmKey)
-        inputs.property("lastFmSecret", lastFmSecret)
-        // shortcut: BuildConfig is per invocation, so an Izzy build leaves Lyprio out of every APK it assembles; build Izzy alone.
-        inputs.property("lyprioBaseUrl", if (isIzzyTask) "" else lyprioBaseUrl)
-        inputs.property("lyprioHmacKey", if (isIzzyTask) "" else lyprioHmacKey)
-        val sourceRevision =
-            providers
-                .gradleProperty("metrolist.sourceRevision")
-                .orElse(providers.environmentVariable("GITHUB_SHA"))
-                .map(String::trim)
-                .filter { it.matches(Regex("[0-9a-fA-F]{40}")) }
-                .orElse("")
-                .get()
+        inputs.property("lastFmKey", buildsFoss.map { if (it) committedLastFmKey else lastFmKey })
+        inputs.property("lastFmSecret", buildsFoss.map { if (it) committedLastFmSecret else lastFmSecret })
+        inputs.property("lyprioBaseUrl", buildsFoss.map { if (it) "" else lyprioBaseUrl })
+        inputs.property("lyprioHmacKey", buildsFoss.map { if (it) "" else lyprioHmacKey })
         inputs.property("appVersion", appVersion)
-        inputs.property("sourceRevision", sourceRevision)
         inputs.property("bundledLanguageTags", bundledLanguageTags.joinToString(","))
 
-        inputs.property("debug", debugValue)
+        inputs.property("debug", buildsFoss.map { metrolistDebugProp ?: xcodeDebug ?: (!it && !isReleaseTask) })
 
         outputs.dir(outputDir)
         outputs.cacheIf { false }
@@ -637,7 +881,6 @@ val generateBuildConfig =
                     const val LYPRIO_BASE_URL = "${inputs.properties["lyprioBaseUrl"]}"
                     const val LYPRIO_HMAC_KEY = "${inputs.properties["lyprioHmacKey"]}"
                     const val APP_VERSION = "${inputs.properties["appVersion"]}"
-                    const val SOURCE_REVISION = "${inputs.properties["sourceRevision"]}"
                     const val BUNDLED_LANGUAGE_TAGS = "${inputs.properties["bundledLanguageTags"]}"
                     const val DEBUG = ${inputs.properties["debug"]}
                 }
@@ -784,20 +1027,6 @@ val innerTubePlaybackClientFilter =
         .orElse(providers.environmentVariable("INNERTUBE_PLAYBACK_CLIENT_FILTER").filter { it.isNotBlank() })
         .orElse("")
 
-val innerTubePoTokenProviderUrl =
-    providers
-        .systemProperty("innerTubePoTokenProviderUrl")
-        .filter { it.isNotBlank() }
-        .orElse(providers.environmentVariable("INNERTUBE_PO_TOKEN_PROVIDER_URL").filter { it.isNotBlank() })
-        .orElse("")
-
-val innerTubePoTokenProviderCapabilities =
-    providers
-        .systemProperty("innerTubePoTokenProviderCapabilities")
-        .filter { it.isNotBlank() }
-        .orElse(providers.environmentVariable("INNERTUBE_PO_TOKEN_PROVIDER_CAPABILITIES").filter { it.isNotBlank() })
-        .orElse("")
-
 val innerTubePlaybackStreamOrdinalFilter =
     providers
         .systemProperty("innerTubePlaybackStreamOrdinalFilter")
@@ -851,10 +1080,11 @@ tasks.withType<KotlinNativeSimulatorTest>().configureEach {
 
 tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow")
+    val androidHostTest = name == "testAndroidHostTest"
     javaLauncher.set(
         javaToolchainService.launcherFor {
             languageVersion.set(JavaLanguageVersion.of(25))
-            vendor.set(jdkVendor)
+            if (!androidHostTest) vendor.set(jdkVendor)
         },
     )
     inputs.property("runLiveLyricsTests", runLiveLyricsTests)
@@ -873,8 +1103,6 @@ tasks.withType<Test>().configureEach {
     inputs.property("innerTubePlaybackCaseDelaySeconds", innerTubePlaybackCaseDelaySeconds)
     inputs.property("innerTubePlaybackUrls", innerTubePlaybackUrls)
     inputs.property("innerTubePlaybackClientFilter", innerTubePlaybackClientFilter)
-    inputs.property("innerTubePoTokenProviderUrl", innerTubePoTokenProviderUrl)
-    inputs.property("innerTubePoTokenProviderCapabilities", innerTubePoTokenProviderCapabilities)
     inputs.property("innerTubePlaybackStreamOrdinalFilter", innerTubePlaybackStreamOrdinalFilter)
     inputs.property("innerTubeClientFilter", innerTubeClientFilter)
     inputs.property("innerTubeContentTypeFilter", innerTubeContentTypeFilter)
@@ -912,8 +1140,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("innerTubePlaybackCaseDelaySeconds", innerTubePlaybackCaseDelaySeconds.get())
     systemProperty("innerTubePlaybackUrls", innerTubePlaybackUrls.get())
     systemProperty("innerTubePlaybackClientFilter", innerTubePlaybackClientFilter.get())
-    systemProperty("innerTubePoTokenProviderUrl", innerTubePoTokenProviderUrl.get())
-    systemProperty("innerTubePoTokenProviderCapabilities", innerTubePoTokenProviderCapabilities.get())
     systemProperty("innerTubePlaybackStreamOrdinalFilter", innerTubePlaybackStreamOrdinalFilter.get())
     systemProperty("innerTubeClientFilter", innerTubeClientFilter.get())
     systemProperty("innerTubeContentTypeFilter", innerTubeContentTypeFilter.get())
@@ -935,7 +1161,6 @@ tasks.withType<Test>().configureEach {
     environment("RUN_LIVE_SIGNED_OUT_PLAYBACK_MATRIX", runLiveSignedOutPlaybackMatrix.get())
     environment("RUN_LIVE_INNERTUBE_PLAYBACK_MATRIX", runLiveInnerTubePlaybackMatrix.get())
     environment("INNERTUBE_PLAYBACK_CLIENT_FILTER", innerTubePlaybackClientFilter.get())
-    environment("INNERTUBE_PO_TOKEN_PROVIDER_CAPABILITIES", innerTubePoTokenProviderCapabilities.get())
     environment("INNERTUBE_SIGNED_OUT", innerTubeSignedOut.get())
     environment("FAIL_LIVE_INNERTUBE_CLIENT_FAILURES", failLiveInnerTubeClientFailures.get())
     environment("INNERTUBE_CLIENT_FILTER", innerTubeClientFilter.get())
@@ -984,8 +1209,8 @@ tasks.register("verifyDesktopJarIntegrity") {
     dependsOn(desktopJar)
     inputs.file(desktopJar.flatMap { it.archiveFile })
     inputs.dir(desktopClasses)
-    val licenseDirectory = layout.projectDirectory.dir("src/commonMain/composeResources/files/licenses/glyphmind").asFile
-    inputs.dir(licenseDirectory)
+    val licenseRoot = layout.projectDirectory.dir("src/commonMain/composeResources/files/licenses").asFile
+    inputs.dir(licenseRoot)
 
     doLast {
         val jarFile = inputs.files.files.single { it.isFile && it.extension == "jar" }
@@ -1006,18 +1231,22 @@ tasks.register("verifyDesktopJarIntegrity") {
             check(entryNames.none { it == "romanization/mandarin.bin" || it.startsWith("com/atilika/kuromoji/") }) {
                 "Shared desktop JAR contains retired romanization assets"
             }
-            val notice = licenseDirectory.resolve("NOTICE.md").readText()
-            val referencedLicenses = Regex("`(licenses/[^`]+)`").findAll(notice).map { it.groupValues[1] }.toList() + "LICENSE"
-            check(referencedLicenses.all { licenseDirectory.resolve(it).isFile }) { "Glyphmind NOTICE references missing license files" }
-            val resourcePrefix = "composeResources/com.metrolist.shared.generated.resources/files/licenses/glyphmind/"
+            val licenseNames = listOf("glyphmind", "beatweave")
+            for (name in licenseNames) {
+                val directory = licenseRoot.resolve(name)
+                val notice = directory.resolve("NOTICE.md").readText()
+                val referencedLicenses = Regex("`(licenses/[^`]+)`").findAll(notice).map { it.groupValues[1] }.toList() + "LICENSE"
+                check(referencedLicenses.all { directory.resolve(it).isFile }) { "$name NOTICE references missing license files" }
+            }
+            val resourcePrefix = "composeResources/com.metrolist.shared.generated.resources/files/licenses/"
             val missingLicenses =
-                licenseDirectory
-                    .walkTopDown()
+                licenseNames
+                    .flatMap { licenseRoot.resolve(it).walkTopDown() }
                     .filter { it.isFile }
-                    .map { it.relativeTo(licenseDirectory).invariantSeparatorsPath }
+                    .map { it.relativeTo(licenseRoot).invariantSeparatorsPath }
                     .filter { "$resourcePrefix$it" !in entryNames }
                     .toList()
-            check(missingLicenses.isEmpty()) { "Shared desktop JAR is missing glyphmind license resources: $missingLicenses" }
+            check(missingLicenses.isEmpty()) { "Shared desktop JAR is missing license resources: $missingLicenses" }
             val missingClasses = compiledClasses - entryNames
             if (missingClasses.isNotEmpty()) {
                 throw GradleException(

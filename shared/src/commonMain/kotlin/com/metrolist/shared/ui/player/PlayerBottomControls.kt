@@ -8,7 +8,6 @@
 package com.metrolist.shared.ui.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,21 +22,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,13 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.metrolist.shared.constants.QueuePeekHeight
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.collapse
 import com.metrolist.shared.generated.resources.hours
 import com.metrolist.shared.generated.resources.hours_and_minutes
 import com.metrolist.shared.generated.resources.less_than_one_minute
@@ -61,12 +54,11 @@ import com.metrolist.shared.generated.resources.more_options
 import com.metrolist.shared.generated.resources.mute
 import com.metrolist.shared.generated.resources.sleep_timer
 import com.metrolist.shared.generated.resources.sleep_timer_end_current_song_description
+import com.metrolist.shared.generated.resources.sleep_timer_end_of_playlist_description
 import com.metrolist.shared.generated.resources.sleep_timer_remaining
 import com.metrolist.shared.generated.resources.unmute
 import com.metrolist.shared.generated.resources.volume
 import com.metrolist.shared.model.RepeatMode
-import com.metrolist.shared.model.isVideoSong
-import com.metrolist.shared.model.isVideoType
 import com.metrolist.shared.playback.LocalPlayerSession
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.ui.LocalIsTv
@@ -75,14 +67,13 @@ import com.metrolist.shared.ui.components.focusOutline
 import com.metrolist.shared.ui.components.formatSleepTimerRemaining
 import com.metrolist.shared.ui.components.playerBrightBlend
 import com.metrolist.shared.ui.components.playerControlBlend
+import com.metrolist.shared.ui.components.playerControlContentColor
 import com.metrolist.shared.ui.components.playerInactiveControlContainerColor
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.navigationPopupSource
-import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
 import com.metrolist.shared.utils.Logger
-import com.metrolist.shared.youtube.playback.PlaybackResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -107,14 +98,19 @@ internal fun PlayerBottomControls(
     onShowPlayerMenu: () -> Unit,
     isLyricsVisible: Boolean,
     onIsLyricsVisibleChange: (Boolean) -> Unit,
-    isVideoAvailable: Boolean = false,
-    onFullscreenClick: (() -> Unit)? = null,
-    isFullscreen: Boolean = false,
     onDeviceConnectClick: (() -> Unit)? = null,
     isDeviceConnectActive: Boolean = false,
+    onCastClick: (() -> Unit)? = null,
+    isCasting: Boolean = false,
+    onVideoClick: (() -> Unit)? = null,
+    isVideoActive: Boolean = false,
+    isVideoEnabled: Boolean = true,
+    onCollapse: (() -> Unit)? = null,
+    showSleepTimerButton: Boolean = true,
+    // Drops the space kept for a drag handle that only TV draws.
+    compactHandleSpace: Boolean = false,
     modifier: Modifier = Modifier,
     isListenTogetherGuest: Boolean = false,
-    controlHeight: Dp = QueuePeekHeight,
     touchTarget: Dp = 40.dp,
     showQueueHandle: Boolean = true,
     onCastClick: (() -> Unit)? = null,
@@ -159,10 +155,10 @@ internal fun PlayerBottomControls(
                             .clip(RoundedCornerShape(2.dp))
                             .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
                 )
+                Spacer(modifier = Modifier.height(12.dp))
             } else {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(if (compactHandleSpace) 8.dp else 16.dp))
             }
-            Spacer(modifier = Modifier.height(12.dp))
         }
         Row(
             modifier =
@@ -198,7 +194,7 @@ internal fun PlayerBottomControls(
                     colors =
                         IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = playerInactiveControlContainerColor(),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            contentColor = playerControlContentColor(),
                         ),
                 ) {
                     Icon(
@@ -269,17 +265,19 @@ internal fun shouldShowVideoButton(
     hideVideoSongs: Boolean,
     videoPlaybackEnabled: Boolean,
     songId: String?,
-    musicVideoType: String?,
+    isLocalSong: Boolean,
+    isUploadedSong: Boolean,
 ): Boolean {
     if (isListenTogetherGuest) return false
     if (hideVideoSongs || !videoPlaybackEnabled) return false
     if (songId == null) return false
-    if (songId.startsWith("local_")) return false
+    if (isLocalSong || isUploadedSong || songId.startsWith("local_")) return false
     return true
 }
 
 @Composable
 internal fun sleepTimerContentDescription(state: SleepTimerState): String {
+    if (state.isActive && state.stopAtEndOfPlaylist) return stringResource(Res.string.sleep_timer_end_of_playlist_description)
     if (state.isActive && state.stopAfterCurrentSong) return stringResource(Res.string.sleep_timer_end_current_song_description)
     val remainingMs = state.remainingMs?.takeIf { state.isActive } ?: return stringResource(Res.string.sleep_timer)
     val totalMinutes = (remainingMs / 60_000L).coerceAtLeast(0L)

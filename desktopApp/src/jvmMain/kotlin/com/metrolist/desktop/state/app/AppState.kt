@@ -5,13 +5,18 @@
 
 package com.metrolist.desktop.state.app
 
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
 import com.metrolist.desktop.state.content.SearchState
 import com.metrolist.desktop.update.DesktopUpdateManager
 import com.metrolist.desktop.update.GitHubDesktopRelease
 import com.metrolist.desktop.update.desktopUpdateCheckIsDue
 import com.metrolist.desktop.utils.AppLogger
+import com.metrolist.desktop.utils.WaylandScale
 import com.metrolist.shared.api.artwork.AnimatedArtworkService
 import com.metrolist.shared.api.artwork.DirectCanvasProvider
 import com.metrolist.shared.discord.DiscordRpcManager
@@ -24,6 +29,8 @@ import com.metrolist.shared.generated.resources.updates_title
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.ui.settings.SettingsPageId
+import com.metrolist.shared.update.UPDATE_CHANNEL_NIGHTLY
+import com.metrolist.shared.update.UPDATE_CHANNEL_STABLE
 import com.metrolist.shared.utils.OsUtil
 import com.metrolist.shared.utils.tryOpenUrl
 import dev.nucleusframework.share.ShareException
@@ -43,7 +50,8 @@ import kotlin.time.Duration.Companion.hours
 
 object AppState {
     val directCanvasProvider by lazy { DirectCanvasProvider(GlobalYouTube.client) }
-    val animatedArtworkService by lazy { AnimatedArtworkService(GlobalYouTube.client) }
+    private val animatedArtworkServiceDelegate = lazy { AnimatedArtworkService(GlobalYouTube.client) }
+    val animatedArtworkService by animatedArtworkServiceDelegate
     internal val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     val snackbarHostState = SnackbarHostState()
 
@@ -75,6 +83,17 @@ object AppState {
         if (UiState.availableUpdate?.updateKey != update?.updateKey) UiState.updateDownloadError = null
         UiState.availableUpdate = update
         UiState.canInstallUpdate = UiState.availableUpdate?.let { DesktopUpdateManager.canInstall(it) } == true
+    }
+
+    fun setFollowNightlyUpdates(enabled: Boolean) {
+        Settings.shared.updateChannel = if (enabled) UPDATE_CHANNEL_NIGHTLY else UPDATE_CHANNEL_STABLE
+        if (!enabled && UiState.availableUpdate?.isNightly == true) {
+            // The next check may fail or already be running; the old offer is no longer eligible.
+            UiState.availableUpdate = null
+            UiState.canInstallUpdate = false
+            UiState.updateDownloadError = null
+        }
+        checkForUpdates()
     }
 
     fun checkForUpdates(notify: Boolean = false) {
@@ -110,6 +129,8 @@ object AppState {
                 snackbarHostState.showSnackbar(
                     message = getString(Res.string.updates_available_title, release.version),
                     actionLabel = getString(Res.string.updates_title),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
                 )
             if (result == SnackbarResult.ActionPerformed) {
                 UiState.selectedSettingsPage = SettingsPageId.UPDATES
@@ -118,10 +139,38 @@ object AppState {
         }
     }
 
-    fun copyToClipboard(text: String) {
+    @Volatile
+    private var activeClipboard: Clipboard? = null
+
+    internal fun bindClipboard(clipboard: Clipboard) {
+        activeClipboard = clipboard
+    }
+
+    internal fun unbindClipboard(clipboard: Clipboard) {
+        if (activeClipboard === clipboard) activeClipboard = null
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun copyToClipboard(
+        text: String,
+        onCopied: () -> Unit = {},
+    ) {
+        val composeClipboard = activeClipboard
+        if (WaylandScale.isNativeWaylandActive() && composeClipboard != null) {
+            scope.launch {
+                val _ =
+                    runCatching {
+                        composeClipboard.setClipEntry(ClipEntry(StringSelection(text)))
+                        onCopied()
+                        snackbarHostState.showSnackbar(getString(Res.string.copied))
+                    }
+            }
+            return
+        }
         try {
             val sel = StringSelection(text)
             Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, sel)
+            onCopied()
             scope.launch { snackbarHostState.showSnackbar(getString(Res.string.copied)) }
         } catch (_: Exception) {
         }
@@ -130,8 +179,9 @@ object AppState {
     fun shareLink(
         link: String,
         title: String,
+        onCopied: () -> Unit = {},
     ) {
-        copyToClipboard(link)
+        copyToClipboard(link, onCopied)
         if (OsUtil.isLinux) {
             return
         }
@@ -160,7 +210,7 @@ object AppState {
                         return@launch
                     }
                     DesktopUpdateManager
-                        .downloadAndLaunch(release.version) {
+                        .downloadAndLaunch(release.tagName, release.installer?.digest) {
                             withContext(Dispatchers.Main) { UiState.updateManagerStarted = true }
                         }.fold(
                             onSuccess = {},
@@ -195,9 +245,12 @@ object AppState {
     suspend fun release() {
         cancelUpdateDownload()
         SearchState.close()
+        if (animatedArtworkServiceDelegate.isInitialized()) {
+            val _ = runCatching { animatedArtworkService.dispose() }
+        }
         scope.coroutineContext[Job]?.cancelAndJoin()
         DiscordRpcManager
             .destroy()
-        runCatching { GlobalYouTube.close() }
+        val _ = runCatching { GlobalYouTube.close() }
     }
 }

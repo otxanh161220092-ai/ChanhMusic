@@ -1,6 +1,7 @@
 package com.metrolist.shared.viewmodels
 
 import com.metrolist.shared.api.YouTubeRepository
+import com.metrolist.shared.api.withoutUncreditedArtistVideos
 import com.metrolist.shared.model.BrowseItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
@@ -23,14 +24,31 @@ class ArtistTracksLoader(
     private val repository: () -> YouTubeRepository = { GlobalYouTubeRepository.instance },
 ) {
     private var loadGeneration = 0L
-    private val requestedMetadata = mutableSetOf<String>()
+
+    private enum class MetadataRequest {
+        INITIAL,
+        RETRY_AVAILABLE,
+        RETRY,
+        FINISHED,
+    }
+
+    private val requestedMetadata = mutableMapOf<String, MetadataRequest>()
     private val metadataRequests = Semaphore(2)
     private val sectionTokens = mutableMapOf<String, MutableSet<String>>()
+
+    /** How to request a stored continuation: a shelf page (discography grids) or more page sections. */
+    private class SectionCursor(
+        val isShelf: Boolean,
+        val visitorData: String?,
+    )
+
+    // Keyed by token so a cursor stays with its token when a failed refresh keeps the old continuations.
+    private val tokenCursors = mutableMapOf<String, SectionCursor>()
 
     fun reset(): Set<String> {
         loadGeneration++
         sectionTokens.clear()
-        return requestedMetadata.toSet().also { requestedMetadata.clear() }
+        return requestedMetadata.keys.toSet().also { requestedMetadata.clear() }
     }
 
     fun loadSection(title: String) {
@@ -40,26 +58,55 @@ class ArtistTracksLoader(
         if (browseId == null) return
         val generation = loadGeneration
         val continuation = state.sectionContinuations[title]
+        val cursor = continuation?.let(tokenCursors::get)
         uiState.update { it.copy(loadingSections = it.loadingSections + title, failedSections = it.failedSections - title) }
         scope.launch {
             try {
-                val (sections, next) =
+                val (items, next, nextCursor) =
                     withContext(Dispatchers.Default) {
-                        if (continuation == null) {
-                            repository()
-                                .getBrowsePageData(
-                                    browseId,
-                                    params,
-                                    title,
-                                ).let { it.sections to it.continuation }
-                        } else {
-                            repository().getHomeSectionsContinuation(continuation, isPersonal = true)
+                        val repository = repository()
+                        when {
+                            continuation == null -> {
+                                val page = repository.getBrowsePageData(browseId, params, title, hideAiLabeled = false)
+                                val shelfToken = page.sections.firstNotNullOfOrNull { it.continuation }
+                                Triple(
+                                    page.sections.flatMap { it.items },
+                                    shelfToken ?: page.continuation,
+                                    SectionCursor(isShelf = shelfToken != null, visitorData = page.visitorData),
+                                )
+                            }
+
+                            cursor?.isShelf == true -> {
+                                val page =
+                                    repository.getBrowseShelfContinuation(
+                                        continuation,
+                                        repository.browseUsesLogin(browseId),
+                                        cursor.visitorData,
+                                    )
+                                Triple(page.items, page.continuation, cursor)
+                            }
+
+                            else -> {
+                                val (sections, nextToken) =
+                                    repository.getHomeSectionsContinuation(
+                                        continuation,
+                                        isPersonal = true,
+                                        visitorData = cursor?.visitorData,
+                                        hideAiLabeled = false,
+                                    )
+                                Triple(sections.flatMap { it.items }, nextToken, cursor)
+                            }
                         }
                     }
                 if (generation != loadGeneration) return@launch
+                if (next != null && nextCursor != null) tokenCursors[next] = nextCursor
+                continuation?.let(tokenCursors::remove)
                 val seen = sectionTokens.getOrPut(title) { mutableSetOf() }
                 if (continuation != null) seen += continuation
-                val additions = sections.flatMap { it.items }.filterNot { it is BrowseItem }
+                val additions =
+                    items
+                        .filterNot { it is BrowseItem }
+                        .let { if (artistId == null) it else it.withoutUncreditedArtistVideos(artistId) }
                 uiState.update { current ->
                     val unfiltered =
                         current.unfilteredSections +
@@ -82,11 +129,16 @@ class ArtistTracksLoader(
 
     fun loadItemMetadata(items: List<YTItem>) {
         val pending =
-            items.filter { item ->
-                when (item) {
-                    is SongItem -> item.duration == null
-                    else -> false
-                } && requestedMetadata.add(item.id)
+            items.mapNotNull { item ->
+                if (item !is SongItem || item.duration != null) return@mapNotNull null
+                val request =
+                    when (requestedMetadata[item.id]) {
+                        null -> MetadataRequest.INITIAL
+                        MetadataRequest.RETRY_AVAILABLE -> MetadataRequest.RETRY
+                        else -> return@mapNotNull null
+                    }
+                requestedMetadata[item.id] = request
+                item.id
             }
         if (pending.isEmpty()) return
         val generation = loadGeneration
@@ -96,12 +148,21 @@ class ArtistTracksLoader(
                     metadataRequests.withPermit {
                         val repository = repository()
                         repository
-                            .getSongsMetadata(pending.filterIsInstance<SongItem>().map { it.id })
+                            .getSongsMetadata(pending)
                             .mapNotNull { song -> song.duration?.let { song.id to it } }
                             .toMap()
                     }
                 }
             if (generation != loadGeneration) return@launch
+            pending.forEach { id ->
+                // Let a later visibility callback retry missing metadata once, without polling or duplicate in-flight requests.
+                requestedMetadata[id] =
+                    if (id !in updates && requestedMetadata[id] == MetadataRequest.INITIAL) {
+                        MetadataRequest.RETRY_AVAILABLE
+                    } else {
+                        MetadataRequest.FINISHED
+                    }
+            }
             uiState.update { state ->
                 val sections = updateArtistSongDurations(state.unfilteredSections, updates)
                 if (sections ===

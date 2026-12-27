@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -40,6 +39,7 @@ import com.metrolist.shared.ui.navigation.LocalNavigationContainerState
 import com.metrolist.shared.ui.navigation.NavigationPopupOrigin
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.navigation.resetPopupSource
+import com.metrolist.shared.ui.theme.currentAppearanceLocals
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog as PlatformDialog
@@ -94,10 +94,13 @@ private fun rememberPopupSession(visible: Boolean): PopupSession {
 fun PopupVisibility(
     visible: Boolean,
     onHidden: (() -> Unit)? = null,
+    onFullyVisible: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val session = rememberPopupSession(visible)
     val hidden = rememberUpdatedState(onHidden)
+    val fullyVisible = visible && !session.state.running
+    SideEffect { onFullyVisible?.invoke(fullyVisible) }
     var requested by remember { mutableStateOf(false) }
     LaunchedEffect(visible, session.state.retained, session.sheetVisible.value) {
         if (visible) requested = true
@@ -176,9 +179,9 @@ fun Dialog(
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit,
 ) {
-    val density = LocalDensity.current
+    val appearanceLocals = currentAppearanceLocals()
     PlatformDialog(onDismissRequest, properties) {
-        CompositionLocalProvider(LocalDensity provides density) {
+        CompositionLocalProvider(*appearanceLocals) {
             Box(Modifier.popupMotion()) { content() }
         }
     }
@@ -191,6 +194,7 @@ internal fun Popup(
     properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable () -> Unit,
 ) {
+    val appearanceLocals = currentAppearanceLocals()
     val windowSize = LocalWindowInfo.current.containerSize
     val sourced = LocalPopupSession.current?.origin != null
     val position =
@@ -209,6 +213,10 @@ internal fun Popup(
             popupPositionProvider
         }
     PlatformPopup(position, onDismissRequest, properties = properties) {
-        Box(Modifier.popupWindowBounds(windowSize, onDismissRequest, properties.dismissOnClickOutside, popupPositionProvider)) { content() }
+        CompositionLocalProvider(*appearanceLocals) {
+            Box(
+                Modifier.popupWindowBounds(windowSize, onDismissRequest, properties.dismissOnClickOutside, popupPositionProvider),
+            ) { content() }
+        }
     }
 }

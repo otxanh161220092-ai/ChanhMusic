@@ -8,10 +8,7 @@ package com.metrolist.shared.api.lyrics
 import com.metrolist.shared.model.LyricsProvider
 import com.metrolist.shared.model.LyricsWithProvider
 import com.metrolist.shared.network.QuietHttpFailures
-import com.metrolist.shared.repository.usableProviderLyrics
-import com.metrolist.shared.settings.Settings
 import io.ktor.client.HttpClient
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 interface LyricsFetcher {
@@ -21,8 +18,9 @@ interface LyricsFetcher {
         duration: Long?,
         album: String? = null,
         videoId: String? = null,
-        provider: LyricsProvider = LyricsProvider.AUTO,
+        provider: LyricsProvider,
         isVideoContext: Boolean = false,
+        singleAttempt: Boolean = false,
     ): LyricsWithProvider?
 
     suspend fun getLyricsResults(
@@ -31,7 +29,7 @@ interface LyricsFetcher {
         duration: Long?,
         album: String? = null,
         videoId: String? = null,
-        provider: LyricsProvider = LyricsProvider.AUTO,
+        provider: LyricsProvider,
         isVideoContext: Boolean = false,
     ): List<LyricsWithProvider> = listOfNotNull(getLyrics(title, artist, duration, album, videoId, provider, isVideoContext))
 }
@@ -43,6 +41,7 @@ class LyricsClient(
 ) : LyricsFetcher {
     private val betterLyricsProvider = BetterLyricsProvider(httpClient)
     private val unisonLyricsProvider = UnisonProvider(httpClient)
+    private val limusicLyricsProvider = LimusicLyricsProvider(httpClient)
     private val lrcLibProvider = LrcLibLyricsProvider(httpClient)
     private val lrcredLyricsProvider = LrcredLyricsProvider(httpClient)
     private val simpMusicProvider = SimpMusicLyricsProvider(httpClient)
@@ -60,8 +59,9 @@ class LyricsClient(
         videoId: String?,
         provider: LyricsProvider,
         isVideoContext: Boolean,
+        singleAttempt: Boolean,
     ): LyricsWithProvider? =
-        withContext(QuietHttpFailures) { fetchLyrics(title, artist, duration, album, videoId, provider, isVideoContext) }
+        withContext(QuietHttpFailures) { fetchLyrics(title, artist, duration, album, videoId, provider, isVideoContext, singleAttempt) }
 
     private suspend fun fetchLyrics(
         title: String,
@@ -71,11 +71,12 @@ class LyricsClient(
         videoId: String?,
         provider: LyricsProvider,
         isVideoContext: Boolean,
+        singleAttempt: Boolean = false,
     ): LyricsWithProvider? {
         val durationMs = duration ?: 0L
         val durationSec = durationMs / 1000
         return when (provider) {
-            LyricsProvider.USER -> {
+            LyricsProvider.AUTO, LyricsProvider.USER -> {
                 null
             }
 
@@ -89,11 +90,15 @@ class LyricsClient(
             }
 
             LyricsProvider.LRCRED -> {
-                result("lrc.red") { lrcredLyricsProvider.getLyrics(title, artist, duration, album, videoId) }
+                result("lrc.red") { lrcredLyricsProvider.getLyrics(title, artist, duration, album, videoId, singleAttempt = singleAttempt) }
             }
 
             LyricsProvider.UNISON -> {
                 result("Unison") { unisonLyricsProvider.getLyrics(title, artist, duration, album, videoId, isVideoContext) }
+            }
+
+            LyricsProvider.LIMUSIC -> {
+                result("Limusic") { videoId?.let { limusicLyricsProvider.getLyrics(it, title, artist, isVideoContext) } }
             }
 
             LyricsProvider.SIMPMUSIC -> {
@@ -101,7 +106,7 @@ class LyricsClient(
             }
 
             LyricsProvider.LRCLIB -> {
-                result("LrcLib") { lrcLibProvider.getLyrics(title, artist, duration, album) }
+                result("LrcLib") { lrcLibProvider.getLyrics(title, artist, duration, album, singleAttempt) }
             }
 
             LyricsProvider.KUGOU -> {
@@ -118,31 +123,6 @@ class LyricsClient(
 
             LyricsProvider.YOUTUBE -> {
                 result("YouTube Music") { videoId?.let { youtubeLyricsProvider.getLyrics(it) } }
-            }
-
-            LyricsProvider.AUTO -> {
-                var failure: Exception? = null
-                var lyrics: LyricsWithProvider? = null
-                val providers =
-                    LyricsProvider.preferredProvidersForFetch(
-                        LyricsProvider.parseUserOrderFromStoredCsv(Settings.shared.lyricsProviderOrder),
-                        LyricsProvider.parseEnabledFromStoredCsv(Settings.shared.lyricsEnabledProviders),
-                    )
-                for (candidate in providers) {
-                    try {
-                        for (result in listOfNotNull(getLyrics(title, artist, duration, album, videoId, candidate, isVideoContext))) {
-                            val parsed = LyricsUtils.parseLyrics(result.lyrics)
-                            if (usableProviderLyrics(parsed) && (lyrics == null || LyricsUtils.hasPlaybackTiming(parsed))) lyrics = result
-                        }
-                        if (lyrics?.let { LyricsUtils.hasPlaybackTiming(LyricsUtils.parseLyrics(it.lyrics)) } == true) break
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        failure = error
-                    }
-                }
-                if (lyrics == null) failure?.let { throw it }
-                lyrics
             }
         }
     }

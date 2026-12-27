@@ -22,6 +22,9 @@ internal data class LibraryPresentationInput(
     val contentFilterVersion: Int,
     val searchQuery: String,
     val contentMatchedSongs: List<SongItem>,
+    val artistAliases: Map<String, String> = emptyMap(),
+    val playbackValues: Map<String, Long>,
+    val downloadedCollectionSongIds: Map<String, List<String>> = emptyMap(),
 )
 
 class LibraryPresentation(
@@ -46,6 +49,9 @@ class LibraryPresentation(
                     input.sortDirection,
                     input.searchQuery,
                     BlockedContent.filterSongs(input.contentMatchedSongs, blockedContent),
+                    input.artistAliases,
+                    input.downloadedCollectionSongIds,
+                    input.playbackValues,
                 )
             }
         this.input = input

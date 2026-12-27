@@ -28,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,10 +67,12 @@ import com.metrolist.shared.db.isHistoryPlaylistId
 import com.metrolist.shared.deviceconnect.DeviceConnectPairingHost
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.cancel
+import com.metrolist.shared.generated.resources.linux_audio_legacy_fallback
 import com.metrolist.shared.generated.resources.listen_together_guest_choice_message
 import com.metrolist.shared.generated.resources.listen_together_guest_choice_title
 import com.metrolist.shared.generated.resources.listen_together_guest_queue
 import com.metrolist.shared.generated.resources.listen_together_guest_solo
+import com.metrolist.shared.playback.ffmpeg.LinuxAudioOutput
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.CollectionHeaderNavigation
 import com.metrolist.shared.ui.components.LoadingScreen
@@ -84,17 +85,20 @@ import com.metrolist.shared.ui.listentogether.ListenTogetherGlobalEvents
 import com.metrolist.shared.ui.menu.ContentUndoHintsSnackbar
 import com.metrolist.shared.ui.menu.HiddenHomeItemsSnackbar
 import com.metrolist.shared.ui.menu.settingsPage
+import com.metrolist.shared.ui.navigation.ContentMaxWidth
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.NavigationTransition
 import com.metrolist.shared.ui.navigation.Screen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun AppContentHost(
+    requestBackgroundFocus: () -> Unit,
     route: Screen,
     colorScheme: ColorScheme,
     libraryGridState: LazyGridState,
@@ -110,6 +114,12 @@ fun AppContentHost(
         }
     }
     val navigator = LocalNavigator.current
+    val usingLegacyAudio by LinuxAudioOutput.usingLegacyOutput.collectAsState()
+    LaunchedEffect(usingLegacyAudio) {
+        if (usingLegacyAudio && LinuxAudioOutput.claimFallbackNotice()) {
+            AppState.snackbarHostState.showSnackbar(getString(Res.string.linux_audio_legacy_fallback))
+        }
+    }
     HiddenHomeItemsSnackbar(AppState.snackbarHostState)
     UnavailableSongSnackbar(AppState.snackbarHostState)
     ContentUndoHintsSnackbar(AppState.snackbarHostState) { page ->
@@ -141,112 +151,111 @@ fun AppContentHost(
     Box(
         modifier = modifier.background(colorScheme.surface, contentShape).clip(contentShape),
     ) {
-        key(LayoutUtils.contentRefreshKey) {
-            NavigationTransition(route = route) { destination ->
-                when (destination) {
-                    is Screen.Artist -> {
-                        if (ArtistState.selectedArtistId == destination.id ||
-                            ArtistState.loadedArtistId == destination.id
-                        ) {
-                            ArtistScreenHost()
-                        } else {
-                            CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
-                        }
+        NavigationTransition(route = route) { destination ->
+            when (destination) {
+                is Screen.Artist -> {
+                    if (ArtistState.selectedArtistId == destination.id ||
+                        ArtistState.loadedArtistId == destination.id
+                    ) {
+                        ArtistScreenHost()
+                    } else {
+                        CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
                     }
+                }
 
-                    is Screen.AboutArtist -> {
-                        if (ArtistState.selectedArtistId == destination.id) {
-                            AboutArtistScreenHost(destination.id, destination.name, destination.artist)
-                        } else {
-                            LoadingScreen()
-                        }
+                is Screen.AboutArtist -> {
+                    if (ArtistState.selectedArtistId == destination.id) {
+                        AboutArtistScreenHost(destination.id, destination.name, destination.artist)
+                    } else {
+                        LoadingScreen()
                     }
+                }
 
-                    is Screen.Playlist -> {
-                        if (PlaylistAlbumState.selectedPlaylistId == destination.id) {
-                            PlaylistScreen(colorScheme)
-                        } else {
-                            CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
-                        }
+                is Screen.Playlist -> {
+                    if (PlaylistAlbumState.selectedPlaylistId == destination.id) {
+                        PlaylistScreen(colorScheme, destination)
+                    } else {
+                        CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
                     }
+                }
 
-                    is Screen.Album -> {
-                        AlbumScreen(destination.id, colorScheme)
+                is Screen.Album -> {
+                    AlbumScreen(destination.id)
+                }
+
+                is Screen.HomeSection -> {
+                    BrowseScreen(destination)
+                }
+
+                is Screen.Browse -> {
+                    if (
+                        BrowseState.selectedBrowseId == destination.browseId &&
+                        BrowseState.selectedBrowseParams == destination.params &&
+                        BrowseState.selectedArtistId == destination.artistId
+                    ) {
+                        BrowseScreen()
+                    } else {
+                        CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
                     }
+                }
 
-                    is Screen.HomeSection -> {
-                        BrowseScreen(colorScheme, destination)
-                    }
+                is Screen.Podcast -> {
+                    if (PodcastState.selectedPodcastId == destination.id) PodcastScreen() else LoadingScreen()
+                }
 
-                    is Screen.Browse -> {
-                        if (
-                            BrowseState.selectedBrowseId == destination.browseId &&
-                            BrowseState.selectedBrowseParams == destination.params
-                        ) {
-                            BrowseScreen(colorScheme)
-                        } else {
-                            CollectionHeaderNavigation({ navigator.goBack() }) { LoadingScreen() }
-                        }
-                    }
+                Screen.Search -> {
+                    SearchResultsList(
+                        requestBackgroundFocus = requestBackgroundFocus,
+                        onBack = {
+                            SearchState.reset()
+                            onSearchChange("")
+                            navigator.goBack()
+                        },
+                    )
+                }
 
-                    is Screen.Podcast -> {
-                        if (PodcastState.selectedPodcastId == destination.id) PodcastScreen(colorScheme) else LoadingScreen()
-                    }
+                is Screen.AutoPlaylist -> {
+                    LocalPlaylistScreen(destination.type)
+                }
 
-                    Screen.Search -> {
-                        SearchResultsList(
-                            colorScheme = colorScheme,
-                            onBack = {
-                                SearchState.reset()
-                                onSearchChange("")
-                                navigator.goBack()
-                            },
-                        )
-                    }
+                Screen.ListenTogetherBlockedUsers -> {
+                    ListenTogetherBlockedUsersScreen(
+                        manager = ListenTogetherState.listenTogetherManager,
+                        onNavigateBack = { navigator.goBack() },
+                    )
+                }
 
-                    is Screen.AutoPlaylist -> {
-                        LocalPlaylistScreen(destination.type)
-                    }
+                Screen.Library, Screen.Statistics, Screen.ListenTogether -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
+                            when (destination) {
+                                Screen.Library -> {
+                                    LibraryScreen(
+                                        LibraryContentState.libraryItems,
+                                        colorScheme,
+                                        libraryGridState,
+                                        onScrollStateChange = onLibraryScrollStateChange,
+                                    )
+                                }
 
-                    Screen.ListenTogetherBlockedUsers -> {
-                        ListenTogetherBlockedUsersScreen(
-                            manager = ListenTogetherState.listenTogetherManager,
-                            onNavigateBack = { navigator.goBack() },
-                        )
-                    }
+                                Screen.Statistics -> {
+                                    StatsScreen()
+                                }
 
-                    Screen.Library, Screen.Statistics, Screen.ListenTogether -> {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = 1400.dp).fillMaxSize()) {
-                                when (destination) {
-                                    Screen.Library -> {
-                                        LibraryScreen(
-                                            LibraryContentState.librarySections,
-                                            colorScheme,
-                                            libraryGridState,
-                                            onScrollStateChange = onLibraryScrollStateChange,
-                                        )
-                                    }
-
-                                    Screen.Statistics -> {
-                                        StatsScreen()
-                                    }
-
-                                    else -> {
-                                        ListenTogetherScreen(ListenTogetherState.listenTogetherManager)
-                                    }
+                                else -> {
+                                    ListenTogetherScreen(ListenTogetherState.listenTogetherManager)
                                 }
                             }
                         }
                     }
+                }
 
-                    Screen.History -> {
-                        HistoryScreen()
-                    }
+                Screen.History -> {
+                    HistoryScreen()
+                }
 
-                    else -> {
-                        HomeScreen()
-                    }
+                else -> {
+                    HomeScreen()
                 }
             }
         }

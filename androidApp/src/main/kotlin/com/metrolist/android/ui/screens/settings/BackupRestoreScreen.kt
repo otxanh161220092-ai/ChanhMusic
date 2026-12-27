@@ -2,11 +2,11 @@
 
 package com.metrolist.android.ui.screens.settings
 
+import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,10 +25,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
@@ -37,7 +38,6 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,13 +54,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.metrolist.android.R
+import com.metrolist.android.backup.AutomaticBackupWorker
 import com.metrolist.android.backup.BackupRestoreManager
+import com.metrolist.android.onboarding.LegacyInstallMigration
 import com.metrolist.android.playlistimport.AmazonMusicLoginScreen
 import com.metrolist.android.playlistimport.AndroidPlaylistImportTransfer
 import com.metrolist.android.playlistimport.AppleMusicLoginScreen
@@ -69,13 +71,18 @@ import com.metrolist.android.playlistimport.PlaylistImportPreparationType
 import com.metrolist.android.playlistimport.TidalLoginScreen
 import com.metrolist.android.playlistimport.containsAndroidInaccessibleReference
 import com.metrolist.android.playlistimport.preparePlaylistBatch
+import com.metrolist.android.playlistimport.preparePlaylistPreview
 import com.metrolist.android.playlistimport.readPlaylistFile
 import com.metrolist.android.spotifyimport.SpotifyLoginScreen
 import com.metrolist.android.spotifyimport.SpotifyPlaylistPickerSheet
 import com.metrolist.android.spotifyimport.SpotifyPlaylistPreviewSheet
 import com.metrolist.android.spotifyimport.androidSpotifyImportManager
-import com.metrolist.android.ui.component.AdaptiveModalBottomSheet
+import com.metrolist.android.ui.component.TaskBottomSheet
+import com.metrolist.android.utils.displayName
+import com.metrolist.android.utils.launchSafely
+import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.shared.amazonmusicimport.AmazonMusicImportManager
+import com.metrolist.shared.backup.AutoBackupFrequency
 import com.metrolist.shared.backup.defaultBackupFilename
 import com.metrolist.shared.backup.foreignImportMessage
 import com.metrolist.shared.backup.importForeignBackup
@@ -85,6 +92,15 @@ import com.metrolist.shared.deezerimport.DeezerImportManager
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.action_backup
 import com.metrolist.shared.generated.resources.action_restore
+import com.metrolist.shared.generated.resources.automatic_backup
+import com.metrolist.shared.generated.resources.automatic_backup_daily
+import com.metrolist.shared.generated.resources.automatic_backup_description
+import com.metrolist.shared.generated.resources.automatic_backup_frequency
+import com.metrolist.shared.generated.resources.automatic_backup_location
+import com.metrolist.shared.generated.resources.automatic_backup_monthly
+import com.metrolist.shared.generated.resources.automatic_backup_restore
+import com.metrolist.shared.generated.resources.automatic_backup_restore_empty
+import com.metrolist.shared.generated.resources.automatic_backup_weekly
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.backup_create_failed
 import com.metrolist.shared.generated.resources.backup_create_success
@@ -95,6 +111,8 @@ import com.metrolist.shared.generated.resources.backup_restore_import_desc
 import com.metrolist.shared.generated.resources.backup_restore_title
 import com.metrolist.shared.generated.resources.backup_sensitive_message
 import com.metrolist.shared.generated.resources.backup_sensitive_title
+import com.metrolist.shared.generated.resources.backup_share_desc
+import com.metrolist.shared.generated.resources.backup_share_title
 import com.metrolist.shared.generated.resources.close
 import com.metrolist.shared.generated.resources.foreign_import_desc
 import com.metrolist.shared.generated.resources.foreign_import_title
@@ -112,20 +130,7 @@ import com.metrolist.shared.generated.resources.import_duplicate_playlist_messag
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_skip
 import com.metrolist.shared.generated.resources.import_duplicate_playlist_title
 import com.metrolist.shared.generated.resources.import_error_details_title
-import com.metrolist.shared.generated.resources.import_error_empty_input
 import com.metrolist.shared.generated.resources.import_error_empty_playlist
-import com.metrolist.shared.generated.resources.import_error_file_read_failed
-import com.metrolist.shared.generated.resources.import_error_generic
-import com.metrolist.shared.generated.resources.import_error_incomplete_source
-import com.metrolist.shared.generated.resources.import_error_local_files_require_local_playlist
-import com.metrolist.shared.generated.resources.import_error_no_library_matches
-import com.metrolist.shared.generated.resources.import_error_no_tracks_recognized
-import com.metrolist.shared.generated.resources.import_error_no_tracks_to_import
-import com.metrolist.shared.generated.resources.import_error_resolution_failed
-import com.metrolist.shared.generated.resources.import_error_track_limit
-import com.metrolist.shared.generated.resources.import_error_unsupported_link
-import com.metrolist.shared.generated.resources.import_error_unsupported_playlist_entries
-import com.metrolist.shared.generated.resources.import_error_youtube_dedicated_flow
 import com.metrolist.shared.generated.resources.import_paste_amazon_hint
 import com.metrolist.shared.generated.resources.import_paste_amazon_prompt
 import com.metrolist.shared.generated.resources.import_paste_apple_music_hint
@@ -138,7 +143,6 @@ import com.metrolist.shared.generated.resources.import_paste_tidal_hint
 import com.metrolist.shared.generated.resources.import_paste_tidal_prompt
 import com.metrolist.shared.generated.resources.import_paste_youtube_hint
 import com.metrolist.shared.generated.resources.import_paste_youtube_link
-import com.metrolist.shared.generated.resources.import_playlist
 import com.metrolist.shared.generated.resources.import_playlists
 import com.metrolist.shared.generated.resources.import_playlists_notice
 import com.metrolist.shared.generated.resources.import_provider_amazon
@@ -158,6 +162,10 @@ import com.metrolist.shared.generated.resources.import_provider_youtube_desc
 import com.metrolist.shared.generated.resources.import_review_playlists
 import com.metrolist.shared.generated.resources.import_spotify_account_playlists
 import com.metrolist.shared.generated.resources.imported_playlist
+import com.metrolist.shared.generated.resources.legacy_recovery_export_desc
+import com.metrolist.shared.generated.resources.legacy_recovery_export_failed
+import com.metrolist.shared.generated.resources.legacy_recovery_export_success
+import com.metrolist.shared.generated.resources.legacy_recovery_export_title
 import com.metrolist.shared.generated.resources.liked_songs
 import com.metrolist.shared.generated.resources.local_playlist
 import com.metrolist.shared.generated.resources.n_song
@@ -165,6 +173,7 @@ import com.metrolist.shared.generated.resources.or_choose_existing_playlist
 import com.metrolist.shared.generated.resources.playlist
 import com.metrolist.shared.generated.resources.playlist_imports_title
 import com.metrolist.shared.generated.resources.playlist_name
+import com.metrolist.shared.generated.resources.restore_backup
 import com.metrolist.shared.generated.resources.restore_confirm_message
 import com.metrolist.shared.generated.resources.restore_confirm_title
 import com.metrolist.shared.generated.resources.restore_database_incompatible
@@ -184,6 +193,7 @@ import com.metrolist.shared.generated.resources.restore_stage_verifying_database
 import com.metrolist.shared.generated.resources.spotify_import_skipped_playlists
 import com.metrolist.shared.generated.resources.unknown
 import com.metrolist.shared.generated.resources.youtube_music
+import com.metrolist.shared.musiclink.PendingPlaylistImport
 import com.metrolist.shared.playlistimport.AppleMusicPlaylistImporter
 import com.metrolist.shared.playlistimport.CsvColumnMapping
 import com.metrolist.shared.playlistimport.ImportErrorKey
@@ -194,7 +204,10 @@ import com.metrolist.shared.playlistimport.ImportedPlaylistData
 import com.metrolist.shared.playlistimport.PlaylistImportManager
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.playlistimport.UnifiedPlaylistImporter
+import com.metrolist.shared.playlistimport.importErrorMessage
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.spotifyimport.SpotifyImportManager
+import com.metrolist.shared.spotifyimport.toLoadedPlaylist
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.tidalimport.TidalImportManager
 import com.metrolist.shared.ui.components.AlertDialog
@@ -226,7 +239,6 @@ import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.res.stringResource as androidStringResource
 import com.metrolist.android.ui.component.DensityAwareDialog as Dialog
-import com.metrolist.shared.ui.components.rememberModalSheetState as rememberBottomSheetState
 
 enum class DestinationType {
     LOCAL,
@@ -254,26 +266,6 @@ private data class ApplePlaylistPreparation(
     val playlists: List<PlaylistMeta>,
 )
 
-private suspend fun resolveImportError(throwable: Throwable?): String {
-    val key = (throwable as? ImportException)?.errorKey ?: (throwable?.cause as? ImportException)?.errorKey
-    return when (key) {
-        ImportErrorKey.EmptyInput -> getString(Res.string.import_error_empty_input)
-        ImportErrorKey.YouTubeDedicatedFlow -> getString(Res.string.import_error_youtube_dedicated_flow)
-        ImportErrorKey.InvalidYouTubeUrl -> getString(Res.string.import_error_empty_playlist)
-        ImportErrorKey.NoTracksRecognized -> getString(Res.string.import_error_no_tracks_recognized)
-        ImportErrorKey.NoTracksToImport -> getString(Res.string.import_error_no_tracks_to_import)
-        ImportErrorKey.ResolutionFailed -> getString(Res.string.import_error_resolution_failed)
-        ImportErrorKey.IncompleteSource -> getString(Res.string.import_error_incomplete_source)
-        ImportErrorKey.NoLibraryMatches -> getString(Res.string.import_error_no_library_matches)
-        ImportErrorKey.UnsupportedPlaylistEntries -> getString(Res.string.import_error_unsupported_playlist_entries)
-        ImportErrorKey.LocalFilesRequireLocalPlaylist -> getString(Res.string.import_error_local_files_require_local_playlist)
-        ImportErrorKey.FileReadFailed -> getString(Res.string.import_error_file_read_failed)
-        ImportErrorKey.TooManyTracks -> getString(Res.string.import_error_track_limit, PlaylistImportManager.MAX_PLAYLIST_TRACKS)
-        ImportErrorKey.Generic -> getString(Res.string.import_error_generic)
-        null -> throwable?.message ?: getString(Res.string.import_error_unsupported_link)
-    }
-}
-
 @Composable
 @Suppress("FunctionName")
 fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
@@ -284,6 +276,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     val importProviderAppleMusicText = stringResource(Res.string.import_provider_apple_music)
 
     val context = LocalContext.current
+    val appSettings = Settings.shared
     val database: MusicDatabase = koinInject()
     val applicationScope: CoroutineScope = koinInject()
     val scope = rememberCoroutineScope()
@@ -292,6 +285,13 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         remember(context, database) {
             BackupRestoreManager(context.applicationContext, database)
         }
+    LaunchedEffect(appSettings.autoBackupEnabled, appSettings.autoBackupFrequency) {
+        AutomaticBackupWorker.schedule(
+            context.applicationContext,
+            appSettings.autoBackupEnabled,
+            AutoBackupFrequency.fromSetting(appSettings.autoBackupFrequency),
+        )
+    }
     val playlistImportManager =
         remember(database) {
             PlaylistImportManager(database, GlobalYouTubeRepository.instance)
@@ -317,15 +317,19 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     val controlsEnabled = !isBusy && activeImport?.isRunning != true
 
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var automaticBackups by remember { mutableStateOf(emptyList<File>()) }
+    var showAutomaticBackupPicker by remember { mutableStateOf(false) }
+    var automaticBackupToRestore by remember { mutableStateOf<File?>(null) }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var showBackupWarning by remember { mutableStateOf(false) }
+    var shareBackupAfterWarning by remember { mutableStateOf(false) }
     var warningSeconds by remember { mutableIntStateOf(5) }
 
     var showInputDialog by remember { mutableStateOf(false) }
     var inputDialogTitle by remember { mutableStateOf<String?>(null) }
     var inputDialogPrompt by remember { mutableStateOf<String?>(null) }
     var inputDialogHint by remember { mutableStateOf<String?>(null) }
-    var inputDialogValue by remember { mutableStateOf("") }
+    val inputDialogValue = remember { TextFieldState() }
     var inputDialogIsMultiline by remember { mutableStateOf(false) }
     var onInputSubmitted by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
@@ -336,7 +340,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     var returnToImportInput by remember { mutableStateOf<(() -> Unit)?>(null) }
     var destinationType by remember { mutableStateOf(DestinationType.LOCAL) }
     var selectedDestinationPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
-    var customPlaylistTitle by remember { mutableStateOf("") }
+    val customPlaylistTitle = remember { TextFieldState() }
 
     var errorDetails by remember { mutableStateOf<Pair<String, List<PlaylistImportManager.CsvTrack>>?>(null) }
 
@@ -344,7 +348,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     var pendingDuplicateDestination by remember { mutableStateOf<PlaylistImportManager.Destination?>(null) }
 
     var showSpotifyProviderDialog by remember { mutableStateOf(false) }
-    var spotifyInputUrl by remember { mutableStateOf("") }
+    val spotifyInputUrl = remember { TextFieldState() }
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var isSpotifyAuthenticating by remember { mutableStateOf(false) }
     var spotifyAuthenticationError by remember { mutableStateOf<String?>(null) }
@@ -358,7 +362,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     var previewSelectedUri by remember { mutableStateOf<String?>(null) }
 
     var showAppleMusicProviderDialog by remember { mutableStateOf(false) }
-    var appleMusicInputUrl by remember { mutableStateOf("") }
+    val appleMusicInputUrl = remember { TextFieldState() }
     var showAppleMusicLogin by remember { mutableStateOf(false) }
     var isAppleMusicAuthenticating by remember { mutableStateOf(false) }
     var appleMusicAuthenticationError by remember { mutableStateOf<String?>(null) }
@@ -371,17 +375,17 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     var appleMusicPreviewSelectedUri by remember { mutableStateOf<String?>(null) }
 
     var showDeezerProviderDialog by remember { mutableStateOf(false) }
-    var deezerInputUrl by remember { mutableStateOf("") }
+    val deezerInputUrl = remember { TextFieldState() }
     var showDeezerLogin by remember { mutableStateOf(false) }
     var isDeezerAuthenticating by remember { mutableStateOf(false) }
     var deezerAuthenticationError by remember { mutableStateOf<String?>(null) }
     var showTidalProviderDialog by remember { mutableStateOf(false) }
-    var tidalInputUrl by remember { mutableStateOf("") }
+    val tidalInputUrl = remember { TextFieldState() }
     var showTidalLogin by remember { mutableStateOf(false) }
     var isTidalAuthenticating by remember { mutableStateOf(false) }
     var tidalAuthenticationError by remember { mutableStateOf<String?>(null) }
     var showAmazonProviderDialog by remember { mutableStateOf(false) }
-    var amazonInputUrl by remember { mutableStateOf("") }
+    val amazonInputUrl = remember { TextFieldState() }
     var showAmazonLogin by remember { mutableStateOf(false) }
     var isAmazonAuthenticating by remember { mutableStateOf(false) }
     var amazonAuthenticationError by remember { mutableStateOf<String?>(null) }
@@ -399,6 +403,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
     val backupSuccess = stringResource(Res.string.backup_create_success)
     val backupFailed = stringResource(Res.string.backup_create_failed)
     val backupFilenamePrefix = stringResource(Res.string.backup_filename_prefix)
+    val shareBackupTitle = stringResource(Res.string.backup_share_title)
     val fileSource = stringResource(Res.string.import_provider_file)
     val spotifySource = stringResource(Res.string.import_provider_spotify)
     val appleMusicSource = stringResource(Res.string.import_provider_apple_music)
@@ -422,7 +427,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         result.exceptionOrNull()?.let { error ->
             scope.launch {
                 onFailure(error)
-                if (showError) errorDetails = resolveImportError(error) to emptyList()
+                if (showError) errorDetails = importErrorMessage(error) to emptyList()
             }
         }
     }
@@ -441,12 +446,64 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             }
         }
 
+    val recoveryExportSuccess = stringResource(Res.string.legacy_recovery_export_success)
+    val recoveryExportFailed = stringResource(Res.string.legacy_recovery_export_failed)
+    var legacyRecoveryCopy by remember { mutableStateOf<File?>(null) }
+    LaunchedEffect(Unit) {
+        legacyRecoveryCopy = withContext(Dispatchers.IO) { LegacyInstallMigration.latestRecoveryCopy(context) }
+    }
+    val exportRecoveryLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/zip"),
+        ) { uri ->
+            val recovery = legacyRecoveryCopy
+            if (uri != null && recovery != null) {
+                scope.launch {
+                    isBusy = true
+                    val result = manager.exportRecoveryCopy(recovery, uri)
+                    isBusy = false
+                    Toast
+                        .makeText(
+                            context,
+                            if (result.isSuccess) recoveryExportSuccess else recoveryExportFailed,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                }
+            }
+        }
+
+    suspend fun importPlaylistFile(
+        uri: Uri,
+        fullFileName: String?,
+    ) {
+        val baseName =
+            fullFileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                ?: importedPlaylistText
+        reportPreparationStartFailure(
+            AndroidPlaylistImportTransfer.prepareForeground(
+                context = context,
+                playlistTitle = baseName,
+                source = fileSource,
+                type = PlaylistImportPreparationType.IMPORT_DATA,
+            ) {
+                readPlaylistFile(context, uri, fullFileName.orEmpty(), baseName, fileSource).getOrThrow()
+            },
+        )
+    }
+
     val restoreLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument(),
         ) { uri ->
             if (uri != null) {
-                restoreUri = uri
+                scope.launch {
+                    val fileName = context.displayNameOf(uri)
+                    if (fileName.isPlaylistFileName()) {
+                        importPlaylistFile(uri, fileName)
+                    } else {
+                        restoreUri = uri
+                    }
+                }
             }
         }
 
@@ -491,31 +548,13 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             contract = ActivityResultContracts.OpenDocument(),
         ) { uri ->
             if (uri != null) {
-                scope.launch {
-                    val fullFileName =
-                        withContext(Dispatchers.IO) {
-                            context.getDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/')
-                        }
-                    val baseName =
-                        fullFileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
-                            ?: importedPlaylistText
-                    reportPreparationStartFailure(
-                        AndroidPlaylistImportTransfer.prepareForeground(
-                            context = context,
-                            playlistTitle = baseName,
-                            source = fileSource,
-                            type = PlaylistImportPreparationType.IMPORT_DATA,
-                        ) {
-                            readPlaylistFile(context, uri, fullFileName.orEmpty(), baseName, fileSource).getOrThrow()
-                        },
-                    )
-                }
+                scope.launch { importPlaylistFile(uri, context.displayNameOf(uri)) }
             }
         }
 
     fun openPlaylistFile() {
         returnToImportInput = ::openPlaylistFile
-        filePickerLauncher.launch(playlistFileTypes)
+        filePickerLauncher.launchSafely(context, playlistFileTypes)
     }
 
     fun startUnifiedImport(
@@ -523,7 +562,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         destination: PlaylistImportManager.Destination,
         ignoreDuplicate: Boolean = false,
     ) {
-        val targetTitle = customPlaylistTitle.ifBlank { data.title }
+        val targetTitle = customPlaylistTitle.text.toString().ifBlank { data.title }
         applicationScope.launch(Dispatchers.Main.immediate) {
             isBusy = true
             try {
@@ -543,7 +582,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 AndroidPlaylistImportTransfer
                     .start(context, playlistImportManager, data, targetTitle, destination)
                     .onFailure { error ->
-                        val message = resolveImportError(error)
+                        val message = importErrorMessage(error)
                         errorDetails = message to emptyList()
                     }
             } finally {
@@ -564,7 +603,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 clearRetainedPreparationResult()
                 AndroidPlaylistImportTransfer
                     .startBatch(context, playlistImportManager, imports)
-                    .onFailure { error -> errorDetails = resolveImportError(error) to emptyList() }
+                    .onFailure { error -> errorDetails = importErrorMessage(error) to emptyList() }
             } finally {
                 isBusy = false
             }
@@ -583,7 +622,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             inputDialogPrompt = getString(promptRes)
             inputDialogHint = getString(hintRes)
             inputDialogIsMultiline = isMultiline
-            inputDialogValue = ""
+            inputDialogValue.clearText()
             onInputSubmitted = onSubmit
             showInputDialog = true
         }
@@ -650,32 +689,17 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 source = initialSource,
                 type = PlaylistImportPreparationType.IMPORT_DATA,
             ) { update ->
-                val ytId = PlaylistImportManager.parsePlaylistId(trimmed)
-                if (ytId != null && (trimmed.contains("youtube.com") || trimmed.contains("youtu.be"))) {
-                    update(ImportProgressState.FetchingMetadata(youtubeSource))
-                    val (title, songs, coverUrl) = playlistImportManager.loadYouTubePlaylist(trimmed).getOrThrow()
-                    ImportedPlaylistData(
-                        title = title,
-                        tracks =
-                            songs.map {
-                                PlaylistImportManager.CsvTrack(
-                                    it.title,
-                                    it.artists.joinToString { artist -> artist.name },
-                                    it.id,
-                                )
-                            },
-                        source = youtubeSource,
-                        sourceYouTubePlaylistId = PlaylistImportManager.parsePlaylistId(trimmed),
-                        coverUrl = coverUrl,
-                    )
-                } else {
-                    UnifiedPlaylistImporter
-                        .parseFromInput(trimmed) { loaded, total ->
-                            update(ImportProgressState.LoadingTracks(initialSource, loaded, total))
-                        }.getOrThrow()
-                }
+                playlistImportManager
+                    .prepareFromInput(trimmed) { loaded, total ->
+                        update(ImportProgressState.LoadingTracks(initialSource, loaded, total))
+                    }.getOrThrow()
             },
         )
+    }
+
+    val pendingPlaylistLink by PendingPlaylistImport.url.collectAsState()
+    LaunchedEffect(pendingPlaylistLink, controlsEnabled) {
+        if (pendingPlaylistLink != null && controlsEnabled) PendingPlaylistImport.take()?.let(::handleLinkOrTextSubmitted)
     }
 
     LaunchedEffect(Unit) {
@@ -700,7 +724,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             showAmazonLogin = false
             outcome.result.exceptionOrNull()?.let { error ->
                 Timber.e(error, "Playlist import preparation failed")
-                errorDetails = resolveImportError(error) to emptyList()
+                errorDetails = importErrorMessage(error) to emptyList()
                 return@collect
             }
             pendingImportData = null
@@ -710,11 +734,11 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                 PlaylistImportPreparationType.IMPORT_DATA -> {
                     val data = outcome.result.getOrThrow() as ImportedPlaylistData
                     if (data.tracks.size > PlaylistImportManager.MAX_PLAYLIST_TRACKS) {
-                        errorDetails = resolveImportError(ImportException(ImportErrorKey.TooManyTracks)) to emptyList()
+                        errorDetails = importErrorMessage(ImportException(ImportErrorKey.TooManyTracks)) to emptyList()
                     } else if (data.csv == null && data.tracks.isEmpty()) {
                         errorDetails = getString(Res.string.import_error_empty_playlist) to emptyList()
                     } else {
-                        customPlaylistTitle = data.title
+                        customPlaylistTitle.setTextAndPlaceCursorAtEnd(data.title)
                         pendingImportData = data
                         showDestinationPicker = true
                     }
@@ -763,7 +787,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     @Suppress("UNCHECKED_CAST")
                     val loaded = outcome.result.getOrThrow() as List<SpotifyImportManager.LoadedPlaylist>
                     if (loaded.sumOf { it.tracks.size } > PlaylistImportManager.MAX_PLAYLIST_TRACKS) {
-                        errorDetails = resolveImportError(ImportException(ImportErrorKey.TooManyTracks)) to emptyList()
+                        errorDetails = importErrorMessage(ImportException(ImportErrorKey.TooManyTracks)) to emptyList()
                         return@collect
                     }
                     if (loadedAppleMusicPlaylists !== loaded) appleMusicPreviewSelectedUri = loaded.firstOrNull()?.uri
@@ -789,7 +813,17 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     enabled = warningSeconds == 0,
                     onClick = {
                         showBackupWarning = false
-                        runCatching { createBackupLauncher.launch("${defaultBackupFilename(backupFilenamePrefix)}.zip") }
+                        val fileName = "${defaultBackupFilename(backupFilenamePrefix)}.zip"
+                        if (shareBackupAfterWarning) {
+                            scope.launch {
+                                isBusy = true
+                                val shared = context.shareBackup(manager, fileName, shareBackupTitle)
+                                isBusy = false
+                                if (!shared) Toast.makeText(context, backupFailed, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            createBackupLauncher.launchSafely(context, fileName)
+                        }
                     },
                     shapes = ButtonDefaults.shapes(),
                 ) {
@@ -844,6 +878,77 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         )
     }
 
+    PopupVisibility(visible = showAutomaticBackupPicker) {
+        AlertDialog(
+            onDismissRequest = { showAutomaticBackupPicker = false },
+            title = { Text(stringResource(Res.string.automatic_backup_restore)) },
+            text = {
+                if (automaticBackups.isEmpty()) {
+                    Text(stringResource(Res.string.automatic_backup_restore_empty))
+                } else {
+                    LazyColumn {
+                        items(automaticBackups, key = File::getName) { backup ->
+                            TextButton(
+                                onClick = {
+                                    automaticBackupToRestore = backup
+                                    showAutomaticBackupPicker = false
+                                },
+                            ) {
+                                Text(backup.name)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAutomaticBackupPicker = false
+                        restoreLauncher.launchSafely(context, arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    },
+                ) {
+                    Text(stringResource(Res.string.restore_backup))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAutomaticBackupPicker = false }) {
+                    Text(androidStringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    PopupContent(automaticBackupToRestore) { backup ->
+        AlertDialog(
+            onDismissRequest = { automaticBackupToRestore = null },
+            title = { Text(stringResource(Res.string.restore_confirm_title)) },
+            text = { Text(stringResource(Res.string.restore_confirm_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        automaticBackupToRestore = null
+                        scope.launch {
+                            isBusy = true
+                            isRestoring = true
+                            playlistCollectionJob?.cancelAndJoin()
+                            val result = manager.restore(backup)
+                            isBusy = false
+                            isRestoring = false
+                            result.exceptionOrNull()?.let { error -> restoreError = error.restoreMessage() }
+                        }
+                    },
+                ) {
+                    Text(stringResource(Res.string.action_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { automaticBackupToRestore = null }) {
+                    Text(androidStringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
     PopupContent(restoreError) { message ->
         AlertDialog(
             onDismissRequest = { restoreError = null },
@@ -892,15 +997,18 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         Spacer(modifier = Modifier.height(12.dp))
                     }
                     OutlinedTextField(
-                        value = inputDialogValue,
-                        onValueChange = { inputDialogValue = it },
+                        state = inputDialogValue,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .then(if (inputDialogIsMultiline) Modifier.heightIn(min = 120.dp, max = 240.dp) else Modifier),
                         placeholder = { Text(inputDialogHint.orEmpty()) },
-                        singleLine = !inputDialogIsMultiline,
-                        maxLines = if (inputDialogIsMultiline) 12 else 1,
+                        lineLimits =
+                            if (inputDialogIsMultiline) {
+                                TextFieldLineLimits.MultiLine(maxHeightInLines = 12)
+                            } else {
+                                TextFieldLineLimits.SingleLine
+                            },
                     )
                     if (clipboard?.hasPrimaryClip() == true) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -909,7 +1017,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                 val item = clipboard.primaryClip?.getItemAt(0)
                                 val text = item?.text?.toString()
                                 if (!text.isNullOrBlank()) {
-                                    inputDialogValue = text
+                                    inputDialogValue.setTextAndPlaceCursorAtEnd(text)
                                 }
                             },
                             shapes = ButtonDefaults.shapes(),
@@ -922,10 +1030,10 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             confirmButton = {
                 Button(
                     modifier = Modifier.navigationPopupSource(),
-                    enabled = inputDialogValue.isNotBlank(),
+                    enabled = inputDialogValue.text.isNotBlank(),
                     onClick = {
                         val callback = onInputSubmitted
-                        val value = inputDialogValue
+                        val value = inputDialogValue.text.toString()
                         showInputDialog = false
                         returnToImportInput = { showInputDialog = true }
                         callback?.invoke(value)
@@ -966,7 +1074,6 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             linkPromptRes = Res.string.import_paste_spotify_link,
             linkHintRes = Res.string.import_paste_spotify_hint,
             input = spotifyInputUrl,
-            onInputChange = { spotifyInputUrl = it },
             onConnect = {
                 if (spotifyImportManager.isAuthenticated) loadSpotifyLibrary() else showSpotifyLogin = true
             },
@@ -991,7 +1098,6 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             linkPromptRes = Res.string.import_paste_apple_music_link,
             linkHintRes = Res.string.import_paste_apple_music_hint,
             input = appleMusicInputUrl,
-            onInputChange = { appleMusicInputUrl = it },
             onConnect = {
                 val token = appleMusicUserToken
                 if (token != null) loadAppleMusicLibrary(token) else showAppleMusicLogin = true
@@ -1036,7 +1142,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                 pendingImportData = null
                                 showDestinationPicker = false
                                 clearRetainedPreparationResult()
-                                errorDetails = resolveImportError(error) to emptyList()
+                                errorDetails = importErrorMessage(error) to emptyList()
                             }
                     }
                 },
@@ -1055,155 +1161,145 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                     returnToInput?.invoke()
                 }
             }
-            AdaptiveModalBottomSheet(
+            TaskBottomSheet(
+                title = pluralStringResource(Res.plurals.import_playlists, data.sourcePlaylistCount),
                 onDismissRequest = onBack,
-                sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                dragHandle = null,
-                gesturesEnabled = false,
+                modifier = Modifier.imePadding(),
             ) {
-                Column(modifier = Modifier.fillMaxWidth().fillMaxHeight().imePadding()) {
-                    Text(
-                        pluralStringResource(Res.plurals.import_playlists, data.sourcePlaylistCount),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    HorizontalDivider()
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item {
-                            Text(
-                                pluralStringResource(
-                                    Res.plurals.import_playlists_notice,
-                                    data.sourcePlaylistCount,
-                                    pluralStringResource(Res.plurals.n_song, data.tracks.size, data.tracks.size),
-                                    data.sourcePlaylistCount,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                HorizontalDivider()
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Text(
+                            pluralStringResource(
+                                Res.plurals.import_playlists_notice,
+                                data.sourcePlaylistCount,
+                                pluralStringResource(Res.plurals.n_song, data.tracks.size, data.tracks.size),
+                                data.sourcePlaylistCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    item {
+                        OutlinedTextField(
+                            state =
+                                if (destinationType == DestinationType.FAVORITES) {
+                                    val title = stringResource(Res.string.import_destination_favorites)
+                                    remember(title) { TextFieldState(title) }
+                                } else {
+                                    customPlaylistTitle
+                                },
+                            label = { Text(stringResource(Res.string.playlist_name)) },
+                            enabled = selectedDestinationPlaylist == null && destinationType != DestinationType.FAVORITES,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    item {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExpressiveFilterChip(
+                                selected = selectedDestinationPlaylist == null && destinationType == DestinationType.LOCAL,
+                                onClick = {
+                                    selectedDestinationPlaylist = null
+                                    destinationType = DestinationType.LOCAL
+                                },
+                                label = { Text(stringResource(Res.string.local_playlist)) },
                             )
-                        }
-                        item {
-                            OutlinedTextField(
-                                value =
-                                    if (destinationType == DestinationType.FAVORITES) {
-                                        stringResource(Res.string.import_destination_favorites)
-                                    } else {
-                                        customPlaylistTitle
-                                    },
-                                onValueChange = { customPlaylistTitle = it },
-                                label = { Text(stringResource(Res.string.playlist_name)) },
-                                enabled = selectedDestinationPlaylist == null && destinationType != DestinationType.FAVORITES,
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                            ExpressiveFilterChip(
+                                selected = selectedDestinationPlaylist == null && destinationType == DestinationType.FAVORITES,
+                                onClick = {
+                                    selectedDestinationPlaylist = null
+                                    destinationType = DestinationType.FAVORITES
+                                },
+                                label = { Text(stringResource(Res.string.import_destination_favorites)) },
                             )
-                        }
-                        item {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (canManagePlaylists) {
                                 ExpressiveFilterChip(
-                                    selected = selectedDestinationPlaylist == null && destinationType == DestinationType.LOCAL,
+                                    selected = selectedDestinationPlaylist == null && destinationType == DestinationType.SYNCED,
                                     onClick = {
                                         selectedDestinationPlaylist = null
-                                        destinationType = DestinationType.LOCAL
+                                        destinationType = DestinationType.SYNCED
                                     },
-                                    label = { Text(stringResource(Res.string.local_playlist)) },
+                                    label = { Text(stringResource(Res.string.youtube_music)) },
                                 )
-                                ExpressiveFilterChip(
-                                    selected = selectedDestinationPlaylist == null && destinationType == DestinationType.FAVORITES,
-                                    onClick = {
-                                        selectedDestinationPlaylist = null
-                                        destinationType = DestinationType.FAVORITES
-                                    },
-                                    label = { Text(stringResource(Res.string.import_destination_favorites)) },
-                                )
-                                if (canManagePlaylists) {
-                                    ExpressiveFilterChip(
-                                        selected = selectedDestinationPlaylist == null && destinationType == DestinationType.SYNCED,
-                                        onClick = {
-                                            selectedDestinationPlaylist = null
-                                            destinationType = DestinationType.SYNCED
-                                        },
-                                        label = { Text(stringResource(Res.string.youtube_music)) },
-                                    )
-                                }
-                            }
-                        }
-                        if (editablePlaylists.isNotEmpty()) {
-                            item {
-                                Text(
-                                    stringResource(Res.string.or_choose_existing_playlist),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            items(editablePlaylists) { playlist ->
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .selectable(
-                                                selected = selectedDestinationPlaylist?.id == playlist.id,
-                                                onClick = { selectedDestinationPlaylist = playlist },
-                                                role = Role.RadioButton,
-                                            ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = selectedDestinationPlaylist?.id == playlist.id,
-                                        onClick = null,
-                                    )
-                                    Text(playlist.name, modifier = Modifier.padding(start = 8.dp))
-                                }
                             }
                         }
                     }
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        TextButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(CircleShape), shapes = ButtonDefaults.shapes()) {
-                            Text(stringResource(Res.string.back))
+                    if (editablePlaylists.isNotEmpty()) {
+                        item {
+                            Text(
+                                stringResource(Res.string.or_choose_existing_playlist),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Spacer(Modifier.weight(1f))
-                        Button(
-                            modifier = Modifier.tvFocusHighlight(CircleShape),
-                            enabled =
+                        items(editablePlaylists) { playlist ->
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .selectable(
+                                            selected = selectedDestinationPlaylist?.id == playlist.id,
+                                            onClick = { selectedDestinationPlaylist = playlist },
+                                            role = Role.RadioButton,
+                                        ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = selectedDestinationPlaylist?.id == playlist.id,
+                                    onClick = null,
+                                )
+                                Text(playlist.name, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(CircleShape), shapes = ButtonDefaults.shapes()) {
+                        Text(stringResource(Res.string.back))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        modifier = Modifier.tvFocusHighlight(CircleShape),
+                        enabled =
 
-                                selectedDestinationPlaylist != null ||
-                                    destinationType == DestinationType.FAVORITES ||
-                                    customPlaylistTitle.isNotBlank(),
-                            onClick = {
-                                val destination =
-                                    when {
-                                        selectedDestinationPlaylist != null -> {
-                                            PlaylistImportManager.Destination.EXISTING(selectedDestinationPlaylist!!)
-                                        }
-
-                                        destinationType == DestinationType.FAVORITES -> {
-                                            PlaylistImportManager.Destination.Favorites
-                                        }
-
-                                        destinationType == DestinationType.SYNCED -> {
-                                            PlaylistImportManager.Destination.NewSynced
-                                        }
-
-                                        else -> {
-                                            PlaylistImportManager.Destination.NewLocal
-                                        }
+                            selectedDestinationPlaylist != null ||
+                                destinationType == DestinationType.FAVORITES ||
+                                customPlaylistTitle.text.isNotBlank(),
+                        onClick = {
+                            val destination =
+                                when {
+                                    selectedDestinationPlaylist != null -> {
+                                        PlaylistImportManager.Destination.EXISTING(selectedDestinationPlaylist!!)
                                     }
-                                showDestinationPicker = false
-                                startUnifiedImport(data, destination)
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                        ) {
-                            Text(stringResource(Res.string.import_action_start))
-                        }
+
+                                    destinationType == DestinationType.FAVORITES -> {
+                                        PlaylistImportManager.Destination.Favorites
+                                    }
+
+                                    destinationType == DestinationType.SYNCED -> {
+                                        PlaylistImportManager.Destination.NewSynced
+                                    }
+
+                                    else -> {
+                                        PlaylistImportManager.Destination.NewLocal
+                                    }
+                                }
+                            showDestinationPicker = false
+                            startUnifiedImport(data, destination)
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(Res.string.import_action_start))
                     }
                 }
             }
@@ -1319,7 +1415,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         showError = false,
                     ) { error ->
                         isSpotifyAuthenticating = false
-                        spotifyAuthenticationError = resolveImportError(error)
+                        spotifyAuthenticationError = importErrorMessage(error)
                     }
                 }
             },
@@ -1395,29 +1491,9 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         startBatchImport(loaded, spotifySource, ImportSourceType.SPOTIFY)
                         return@continueImport
                     }
-                    val allTracks =
-                        loaded.flatMap { pl ->
-                            pl.tracks.map {
-                                PlaylistImportManager.CsvTrack(
-                                    it.title,
-                                    it.artist,
-                                    null,
-                                    album = it.album,
-                                    durationSeconds = it.durationSeconds,
-                                )
-                            }
-                        }
-                    val spotifyDefaultName = importProviderSpotifyText
-                    val name = if (loaded.size == 1) loaded.first().name else spotifyDefaultName
-                    customPlaylistTitle = name
                     val data =
-                        ImportedPlaylistData(
-                            title = name,
-                            tracks = allTracks,
-                            source = spotifySource,
-                            provider = ImportSourceType.SPOTIFY,
-                            sourcePlaylistCount = loaded.size,
-                        )
+                        preparePlaylistPreview(loaded.singleOrNull(), importProviderSpotifyText, spotifySource, ImportSourceType.SPOTIFY)
+                    customPlaylistTitle.setTextAndPlaceCursorAtEnd(data.title)
                     pendingImportData = data
                     AndroidPlaylistImportTransfer.replacePreparationResult(data)
                     showDestinationPicker = true
@@ -1480,21 +1556,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                                 )
                                             },
                                         ).getOrThrow()
-                                SpotifyImportManager.LoadedPlaylist(
-                                    uri = meta.uri,
-                                    name = meta.name,
-                                    image = meta.image,
-                                    tracks =
-                                        importedData.tracks.map {
-                                            SpotifyImportManager.ImportTrack(
-                                                it.title,
-                                                it.artist,
-                                                it.album,
-                                                it.durationSeconds,
-                                            )
-                                        },
-                                    reachedTrackLimit = false,
-                                )
+                                importedData.toLoadedPlaylist(meta.uri, meta.name, meta.image)
                             }
                         },
                     )
@@ -1525,28 +1587,9 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         startBatchImport(loaded, appleMusicSource, ImportSourceType.APPLE_MUSIC)
                         return@continueImport
                     }
-                    val allTracks =
-                        loaded.flatMap { pl ->
-                            pl.tracks.map {
-                                PlaylistImportManager.CsvTrack(
-                                    it.title,
-                                    it.artist,
-                                    null,
-                                    album = it.album,
-                                    durationSeconds = it.durationSeconds,
-                                )
-                            }
-                        }
-                    val name = if (loaded.size == 1) loaded.first().name else appleMusicDefaultName
-                    customPlaylistTitle = name
                     val data =
-                        ImportedPlaylistData(
-                            title = name,
-                            tracks = allTracks,
-                            source = appleMusicSource,
-                            provider = ImportSourceType.APPLE_MUSIC,
-                            sourcePlaylistCount = loaded.size,
-                        )
+                        preparePlaylistPreview(loaded.singleOrNull(), appleMusicDefaultName, appleMusicSource, ImportSourceType.APPLE_MUSIC)
+                    customPlaylistTitle.setTextAndPlaceCursorAtEnd(data.title)
                     pendingImportData = data
                     AndroidPlaylistImportTransfer.replacePreparationResult(data)
                     showDestinationPicker = true
@@ -1609,7 +1652,6 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             linkPromptRes = Res.string.import_paste_deezer_link,
             linkHintRes = Res.string.import_paste_deezer_hint,
             input = deezerInputUrl,
-            onInputChange = { deezerInputUrl = it },
             onConnect = { showDeezerLogin = true },
             onImportLink = { input ->
                 returnToImportInput = { showDeezerProviderDialog = true }
@@ -1659,7 +1701,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         showError = false,
                     ) { error ->
                         isDeezerAuthenticating = false
-                        deezerAuthenticationError = resolveImportError(error)
+                        deezerAuthenticationError = importErrorMessage(error)
                     }
                 }
             },
@@ -1679,7 +1721,6 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             linkPromptRes = Res.string.import_paste_tidal_prompt,
             linkHintRes = Res.string.import_paste_tidal_hint,
             input = tidalInputUrl,
-            onInputChange = { tidalInputUrl = it },
             onConnect = { showTidalLogin = true },
             onImportLink = { input ->
                 returnToImportInput = { showTidalProviderDialog = true }
@@ -1729,7 +1770,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         showError = false,
                     ) { error ->
                         isTidalAuthenticating = false
-                        tidalAuthenticationError = resolveImportError(error)
+                        tidalAuthenticationError = importErrorMessage(error)
                     }
                 }
             },
@@ -1749,7 +1790,6 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
             linkPromptRes = Res.string.import_paste_amazon_prompt,
             linkHintRes = Res.string.import_paste_amazon_hint,
             input = amazonInputUrl,
-            onInputChange = { amazonInputUrl = it },
             onConnect = { showAmazonLogin = true },
             onImportLink = { input ->
                 returnToImportInput = { showAmazonProviderDialog = true }
@@ -1799,7 +1839,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         showError = false,
                     ) { error ->
                         isAmazonAuthenticating = false
-                        amazonAuthenticationError = resolveImportError(error)
+                        amazonAuthenticationError = importErrorMessage(error)
                     }
                 }
             },
@@ -1815,11 +1855,41 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
         title = stringResource(Res.string.backup_restore_title),
         onNavigateBack = onNavigateBack,
     ) {
+        val frequency = AutoBackupFrequency.fromSetting(appSettings.autoBackupFrequency)
+        SettingsSubScreenGroup(
+            title = stringResource(Res.string.automatic_backup),
+            description = stringResource(Res.string.automatic_backup_location),
+            items =
+                listOf(
+                    switchSettingsItem(
+                        title = stringResource(Res.string.automatic_backup),
+                        description = stringResource(Res.string.automatic_backup_description),
+                        checked = appSettings.autoBackupEnabled,
+                        currentChecked = { appSettings.autoBackupEnabled },
+                        onCheckedChange = { appSettings.autoBackupEnabled = it },
+                    ),
+                    listChooserSettingsItem(
+                        title = stringResource(Res.string.automatic_backup_frequency),
+                        options = AutoBackupFrequency.entries,
+                        selectedOption = frequency,
+                        optionToString = { selectedFrequency ->
+                            stringResource(
+                                when (selectedFrequency) {
+                                    AutoBackupFrequency.DAILY -> Res.string.automatic_backup_daily
+                                    AutoBackupFrequency.WEEKLY -> Res.string.automatic_backup_weekly
+                                    AutoBackupFrequency.MONTHLY -> Res.string.automatic_backup_monthly
+                                },
+                            )
+                        },
+                        enabled = appSettings.autoBackupEnabled,
+                    ) { selectedFrequency -> appSettings.autoBackupFrequency = selectedFrequency.name },
+                ),
+        )
         if (isBusy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         SettingsSubScreenGroup(
             title = stringResource(Res.string.backup_restore_title),
             items =
-                listOf(
+                listOfNotNull(
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.action_backup),
                         description =
@@ -1831,7 +1901,24 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                                 stringResource(Res.string.backup_restore_export_desc)
                             },
                         enabled = controlsEnabled,
-                        onClick = { showBackupWarning = true },
+                        onClick = {
+                            shareBackupAfterWarning = false
+                            showBackupWarning = true
+                        },
+                    ),
+                    SettingsSubScreenItem(
+                        title = shareBackupTitle,
+                        description =
+                            if (isBusy) {
+                                stringResource(Res.string.backup_restore_busy)
+                            } else {
+                                stringResource(Res.string.backup_share_desc)
+                            },
+                        enabled = controlsEnabled,
+                        onClick = {
+                            shareBackupAfterWarning = true
+                            showBackupWarning = true
+                        },
                     ),
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.action_restore),
@@ -1845,13 +1932,35 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                             },
                         enabled = controlsEnabled,
                         onClick = {
-                            runCatching {
-                                restoreLauncher.launch(
-                                    arrayOf("application/zip", "application/octet-stream", "*/*"),
-                                )
+                            scope.launch {
+                                automaticBackups =
+                                    withContext(Dispatchers.IO) {
+                                        File(context.filesDir, "automatic-backups")
+                                            .listFiles { file -> file.isFile && file.extension == "zip" }
+                                            .orEmpty()
+                                            .sortedByDescending(File::lastModified)
+                                    }
+                                if (automaticBackups.isNotEmpty()) {
+                                    showAutomaticBackupPicker = true
+                                } else {
+                                    restoreLauncher.launchSafely(
+                                        context,
+                                        arrayOf("application/zip", "application/octet-stream", "*/*"),
+                                    )
+                                }
                             }
                         },
                     ),
+                    legacyRecoveryCopy?.let {
+                        SettingsSubScreenItem(
+                            title = stringResource(Res.string.legacy_recovery_export_title),
+                            description = stringResource(Res.string.legacy_recovery_export_desc),
+                            enabled = controlsEnabled,
+                            onClick = {
+                                exportRecoveryLauncher.launchSafely(context, "${defaultBackupFilename(backupFilenamePrefix)}-v13.zip")
+                            },
+                        )
+                    },
                     SettingsSubScreenItem(
                         title = stringResource(Res.string.foreign_import_title),
                         description =
@@ -1862,11 +1971,10 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                             },
                         enabled = controlsEnabled,
                         onClick = {
-                            runCatching {
-                                foreignImportLauncher.launch(
-                                    arrayOf("application/zip", "application/octet-stream", "*/*"),
-                                )
-                            }
+                            foreignImportLauncher.launchSafely(
+                                context,
+                                arrayOf("application/zip", "application/octet-stream", "*/*"),
+                            )
                         },
                     ),
                 ),
@@ -1881,7 +1989,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         description = stringResource(Res.string.import_provider_spotify_desc),
                         enabled = controlsEnabled,
                         onClick = {
-                            spotifyInputUrl = ""
+                            spotifyInputUrl.clearText()
                             showSpotifyProviderDialog = true
                         },
                     ),
@@ -1890,7 +1998,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         description = stringResource(Res.string.import_provider_apple_music_desc),
                         enabled = controlsEnabled,
                         onClick = {
-                            appleMusicInputUrl = ""
+                            appleMusicInputUrl.clearText()
                             showAppleMusicProviderDialog = true
                         },
                     ),
@@ -1913,7 +2021,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         description = stringResource(Res.string.import_provider_deezer_desc),
                         enabled = controlsEnabled,
                         onClick = {
-                            deezerInputUrl = ""
+                            deezerInputUrl.clearText()
                             showDeezerProviderDialog = true
                         },
                     ),
@@ -1922,7 +2030,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         description = stringResource(Res.string.import_provider_tidal_desc),
                         enabled = controlsEnabled,
                         onClick = {
-                            tidalInputUrl = ""
+                            tidalInputUrl.clearText()
                             showTidalProviderDialog = true
                         },
                     ),
@@ -1931,7 +2039,7 @@ fun BackupRestoreScreen(onNavigateBack: () -> Unit) {
                         description = stringResource(Res.string.import_provider_amazon_desc),
                         enabled = controlsEnabled,
                         onClick = {
-                            amazonInputUrl = ""
+                            amazonInputUrl.clearText()
                             showAmazonProviderDialog = true
                         },
                     ),
@@ -1989,18 +2097,34 @@ private val BackupRestoreManager.RestoreStage.descriptionResource: StringResourc
             BackupRestoreManager.RestoreStage.RESTARTING_APP -> Res.string.restore_stage_restarting_app
         }
 
-private fun Context.getDisplayName(uri: Uri): String? {
-    if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
-        runCatching {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index != -1) cursor.getString(index) else cursor.getString(0)
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()?.let { return it }
-    }
-    return uri.lastPathSegment?.substringAfterLast('/')
+/** Writes a backup into the FileProvider cache directory and opens the share sheet. Returns false when the backup fails. */
+private suspend fun Context.shareBackup(
+    manager: BackupRestoreManager,
+    fileName: String,
+    chooserTitle: String,
+): Boolean {
+    val directory = File(cacheDir, "shared_backups")
+    // Earlier shares may still be read by the receiving app, so they are removed only when a new share starts.
+    withContext(Dispatchers.IO) { directory.listFiles()?.forEach(File::delete) }
+    val file = File(directory, fileName)
+    if (manager.backup(file).isFailure) return false
+    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+    val intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(contentResolver, fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    startActivitySafely(Intent.createChooser(intent, chooserTitle))
+    return true
 }
+
+private suspend fun Context.displayNameOf(uri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching { displayName(uri) }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+private val PLAYLIST_FILE_EXTENSIONS = setOf("csv", "tsv", "m3u", "m3u8", "json", "txt")
+
+private fun String?.isPlaylistFileName(): Boolean = this?.substringAfterLast('.', "")?.lowercase() in PLAYLIST_FILE_EXTENSIONS

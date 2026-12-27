@@ -21,6 +21,14 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
+private val emptyParenthesesPattern = Regex("\\s*\\(\\s*\\)")
+private val repeatedWhitespacePattern = Regex("\\s{2,}")
+
+private val thumbnailDimensionsPattern = Regex("=w\\d+-h\\d+.*$")
+
+/** Swaps the dimensions YouTube put on a thumbnail URL for [size], where `s0` is the original image. */
+internal fun String.withThumbnailSize(size: String): String = replace(thumbnailDimensionsPattern, "=$size")
+
 internal object YouTubeResponseParser {
     internal fun JsonObject?.bestChannelThumbnailUrl(): String? {
         fun fromThumbnails(element: JsonElement?): String? {
@@ -85,7 +93,7 @@ internal object YouTubeResponseParser {
                 "musicThumbnailRenderer",
                 "backgroundImage",
             ).firstNotNullOfOrNull { key -> fromAvatarObject(root[key]) }
-        return (direct ?: findAvatar(root))?.replace(Regex("=w\\d+-h\\d+.*$"), "=s0")
+        return (direct ?: findAvatar(root))?.withThumbnailSize("s0")
     }
 
     internal fun JsonObject?.runText(): String? {
@@ -123,8 +131,8 @@ internal object YouTubeResponseParser {
                 }
             }
         return raw
-            .replace(Regex("\\s*\\(\\s*\\)"), "")
-            .replace(Regex("\\s{2,}"), " ")
+            .replace(emptyParenthesesPattern, "")
+            .replace(repeatedWhitespacePattern, " ")
             .trim()
             .takeIf { it.isNotBlank() }
     }
@@ -212,6 +220,45 @@ internal object YouTubeResponseParser {
             ?.jsonPrimitive
             ?.contentOrNull
 
+    internal fun JsonObject.songLibraryFeedbackToken(
+        videoId: String,
+        saved: Boolean,
+    ): String? {
+        for (song in findAllObjects("playlistPanelVideoRenderer")) {
+            val id =
+                song["videoId"].primitiveText()
+                    ?: song["navigationEndpoint"]
+                        .asObject()
+                        ?.get("watchEndpoint")
+                        .asObject()
+                        ?.get("videoId")
+                        .primitiveText()
+            if (id != videoId) continue
+            val menu = song["menu"].asObject()?.get("menuRenderer").asObject()
+            for (item in menu?.get("items").asArray().orEmpty()) {
+                val toggle = item.asObject()?.get("toggleMenuServiceItemRenderer").asObject() ?: continue
+                val defaultAdds =
+                    when (toggle["defaultIcon"].asObject()?.get("iconType").primitiveText()) {
+                        "BOOKMARK_BORDER", "LIBRARY_ADD" -> true
+                        "BOOKMARK", "LIBRARY_SAVED", "LIBRARY_REMOVE" -> false
+                        else -> continue
+                    }
+                val endpoint = if (defaultAdds == saved) "defaultServiceEndpoint" else "toggledServiceEndpoint"
+                toggle[endpoint]
+                    .asObject()
+                    .feedbackToken()
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { return it }
+            }
+        }
+        return null
+    }
+
+    internal fun JsonObject.isLibraryFeedbackProcessed(): Boolean {
+        val result = this["feedbackResponses"].asArray()?.singleOrNull().asObject() ?: return false
+        return !isYouTubeLoggedOut() && result["isProcessed"]?.jsonPrimitive?.booleanOrNull == true
+    }
+
     private fun JsonObject?.browseEndpoint(): JsonObject? = this?.get("browseEndpoint")?.jsonObject
 
     internal fun JsonObject?.browseId(): String? = browseEndpoint()?.get("browseId")?.jsonPrimitive?.contentOrNull
@@ -292,40 +339,67 @@ internal object YouTubeResponseParser {
                             ?.jsonObject
                 }
 
-    internal fun BrowseResponse.sectionListRenderer(tabIndex: Int = 0): JsonObject? {
-        fun JsonObject.tabSectionList(): JsonObject? {
-            val tabs = this["tabs"]?.jsonArray
-            return (
-                tabs
-                    ?.firstOrNull {
-                        it.jsonObject["tabRenderer"]
-                            ?.jsonObject
-                            ?.get("selected")
-                            ?.jsonPrimitive
-                            ?.booleanOrNull == true
-                    }
-                    ?: tabs?.getOrNull(tabIndex)
-            )?.jsonObject
-                ?.get("tabRenderer")
-                ?.jsonObject
-                ?.get("content")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-        }
-
-        val contents = contents
-        return contents?.singleColumnBrowseResultsRenderer?.tabSectionList()
-            ?: contents?.twoColumnBrowseResultsRenderer?.tabSectionList()
-            ?: contents?.sectionListRenderer
-            ?: contents
-                ?.twoColumnBrowseResultsRenderer
-                ?.get("secondaryContents")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-            ?: continuationContents?.sectionListContinuation
+    /** Section list of a search response, which arrives either inside tabs or bare. */
+    internal fun JsonObject.searchSections(): JsonArray? {
+        val contents = this["contents"]?.jsonObject ?: return null
+        val sectionList =
+            contents["tabbedSearchResultsRenderer"]?.jsonObject?.tabSectionList()
+                ?: contents["sectionListRenderer"]?.jsonObject
+        return sectionList?.get("contents")?.jsonArray
     }
+
+    /** Items carried by any of the continuation action shapes a browse response uses. */
+    internal fun JsonObject.continuationActionItems(): JsonArray? =
+        sequenceOf("appendContinuationItemsAction", "reloadContinuationItemsCommand", "appendContinuationItemsCommand")
+            .firstNotNullOfOrNull { this[it].asObject()?.get("continuationItems").asArray() }
+
+    internal fun JsonObject.tabSectionList(
+        tabIndex: Int = 0,
+        preferSelected: Boolean = false,
+    ): JsonObject? {
+        val tabs = this["tabs"]?.jsonArray
+        val selected =
+            if (preferSelected) {
+                tabs?.firstOrNull {
+                    it.jsonObject["tabRenderer"]
+                        ?.jsonObject
+                        ?.get("selected")
+                        ?.jsonPrimitive
+                        ?.booleanOrNull == true
+                }
+            } else {
+                null
+            }
+        return (selected ?: tabs?.getOrNull(tabIndex))
+            ?.jsonObject
+            ?.get("tabRenderer")
+            ?.jsonObject
+            ?.get("content")
+            ?.jsonObject
+            ?.get("sectionListRenderer")
+            ?.jsonObject
+    }
+
+    internal fun BrowseResponse.primarySectionList(
+        tabIndex: Int = 0,
+        preferSelected: Boolean = false,
+    ): JsonObject? =
+        contents?.singleColumnBrowseResultsRenderer?.tabSectionList(tabIndex, preferSelected)
+            ?: contents?.twoColumnBrowseResultsRenderer?.tabSectionList(tabIndex, preferSelected)
+            ?: contents?.sectionListRenderer
+
+    internal fun BrowseResponse.secondarySectionList(): JsonObject? =
+        contents
+            ?.twoColumnBrowseResultsRenderer
+            ?.get("secondaryContents")
+            ?.jsonObject
+            ?.get("sectionListRenderer")
+            ?.jsonObject
+
+    internal fun BrowseResponse.sectionListRenderer(tabIndex: Int = 0): JsonObject? =
+        primarySectionList(tabIndex, preferSelected = true)
+            ?: secondarySectionList()
+            ?: continuationContents?.sectionListContinuation
 
     internal fun BrowseResponse.pageTitle(): String? {
         val headerObj =
@@ -446,9 +520,9 @@ internal object YouTubeResponseParser {
             .asObject()
             ?.get("url")
             .primitiveText()
-            ?.replace(Regex("=w\\d+-h\\d+.*$"), "=s0")
+            ?.withThumbnailSize("s0")
 
-    private fun String.isMetadataSeparator(): Boolean = isBlank() || this == "•" || this == "&" || this == ","
+    internal fun String.isMetadataSeparator(): Boolean = isBlank() || this == "•" || this == "&" || this == ","
 
     private fun JsonArray?.uploadArtists(): List<ArtistTiny> =
         this
@@ -663,6 +737,7 @@ internal object YouTubeResponseParser {
         browseIds: MutableMap<String, Pair<String?, String?>>? = null,
         untitledShelfTitle: String? = "Tracks",
         includeRecommendations: Boolean = true,
+        classifyPlaylistSuggestions: Boolean = false,
     ): ParsedBrowse {
         val sections = mutableMapOf<String, List<YTItem>>()
         val continuationTokens = mutableSetOf<String>()
@@ -735,9 +810,12 @@ internal object YouTubeResponseParser {
             recordContinuation(continuationItems)
         }
 
-        fun processContinuationShelf(shelf: JsonObject) {
+        fun processContinuationShelf(
+            shelf: JsonObject,
+            classifySuggestions: Boolean,
+        ) {
             val itemsArray = shelf["contents"]?.jsonArray ?: shelf["items"]?.jsonArray
-            val sectionTitle = shelf.shelfTitle(default = "Continuation")
+            val sectionTitle = shelf.shelfTitle("Continuation", classifySuggestions)
             if (itemsArray != null) {
                 val items = itemsArray.mapNotNull { parseItem(it.jsonObject) }
                 if (items.isNotEmpty()) {
@@ -748,33 +826,8 @@ internal object YouTubeResponseParser {
         }
 
         val contents = response.contents
-        val primarySectionList =
-            contents
-                ?.singleColumnBrowseResultsRenderer
-                ?.let { it["tabs"]?.jsonArray?.getOrNull(0)?.jsonObject }
-                ?.get("tabRenderer")
-                ?.jsonObject
-                ?.get("content")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
-                ?: contents
-                    ?.twoColumnBrowseResultsRenderer
-                    ?.let { it["tabs"]?.jsonArray?.getOrNull(0)?.jsonObject }
-                    ?.get("tabRenderer")
-                    ?.jsonObject
-                    ?.get("content")
-                    ?.jsonObject
-                    ?.get("sectionListRenderer")
-                    ?.jsonObject
-                ?: contents?.sectionListRenderer
-        val secondarySectionList =
-            contents
-                ?.twoColumnBrowseResultsRenderer
-                ?.get("secondaryContents")
-                ?.jsonObject
-                ?.get("sectionListRenderer")
-                ?.jsonObject
+        val primarySectionList = response.primarySectionList()
+        val secondarySectionList = response.secondarySectionList()
 
         listOfNotNull(primarySectionList, secondarySectionList, contents?.sectionListRenderer)
             .distinct()
@@ -806,8 +859,8 @@ internal object YouTubeResponseParser {
                         itemSection?.get("contents")?.jsonArray?.filter(::includeShelf)?.forEach { subElement ->
                             val subObj = subElement.jsonObject
                             val tempSections = mutableMapOf<String, List<YTItem>>()
-                            processShelf(subObj, tempSections, browseIds, untitledShelfTitle)
-                            recordContinuation(subObj, subObj.continuationSectionTitle())
+                            processShelf(subObj, tempSections, browseIds, untitledShelfTitle, classifyPlaylistSuggestions)
+                            recordContinuation(subObj, subObj.continuationSectionTitle(classifyPlaylistSuggestions))
                             if (tempSections.isNotEmpty()) {
                                 tempSections.forEach { (title, items) ->
                                     sections[title] = sections[title].orEmpty() + items
@@ -820,8 +873,8 @@ internal object YouTubeResponseParser {
                             sections[sectionTitle] = sections[sectionTitle].orEmpty() + itemContents
                         }
                     } else {
-                        processShelf(sectionObj, sections, browseIds, untitledShelfTitle)
-                        recordContinuation(sectionObj, sectionObj.continuationSectionTitle())
+                        processShelf(sectionObj, sections, browseIds, untitledShelfTitle, classifyPlaylistSuggestions)
+                        recordContinuation(sectionObj, sectionObj.continuationSectionTitle(classifyPlaylistSuggestions))
                     }
                 }
 
@@ -829,11 +882,10 @@ internal object YouTubeResponseParser {
             }
 
         response.continuationContents?.let { cont ->
-            listOfNotNull(
-                cont.musicShelfContinuation,
-                cont.musicPlaylistShelfContinuation,
-                cont.gridContinuation,
-            ).forEach(::processContinuationShelf)
+            cont.musicShelfContinuation?.let { processContinuationShelf(it, classifyPlaylistSuggestions) }
+            // A reloading playlist track shelf is still the track list, not suggestions.
+            cont.musicPlaylistShelfContinuation?.let { processContinuationShelf(it, false) }
+            cont.gridContinuation?.let { processContinuationShelf(it, classifyPlaylistSuggestions) }
 
             cont.sectionListContinuation?.let { sectionList ->
                 sectionList["contents"]?.jsonArray?.filter(::includeShelf)?.forEach { element ->
@@ -843,8 +895,14 @@ internal object YouTubeResponseParser {
                         itemSection["contents"]?.jsonArray?.filter(::includeShelf)?.forEach { child ->
                             val childObject = child.jsonObject
                             val before = sections.values.sumOf { it.size }
-                            processShelf(childObject, sections, browseIds, defaultTitle = "Continuation")
-                            recordContinuation(childObject, childObject.continuationSectionTitle())
+                            processShelf(
+                                childObject,
+                                sections,
+                                browseIds,
+                                defaultTitle = "Continuation",
+                                classifyPlaylistSuggestions = classifyPlaylistSuggestions,
+                            )
+                            recordContinuation(childObject, childObject.continuationSectionTitle(classifyPlaylistSuggestions))
                             if (sections.values.sumOf { it.size } == before) {
                                 parseItem(childObject)?.let { item ->
                                     sections["Continuation"] = sections["Continuation"].orEmpty() + item
@@ -853,8 +911,14 @@ internal object YouTubeResponseParser {
                         }
                     } else {
                         val before = sections.values.sumOf { it.size }
-                        processShelf(section, sections, browseIds, defaultTitle = "Continuation")
-                        recordContinuation(section, section.continuationSectionTitle())
+                        processShelf(
+                            section,
+                            sections,
+                            browseIds,
+                            defaultTitle = "Continuation",
+                            classifyPlaylistSuggestions = classifyPlaylistSuggestions,
+                        )
+                        recordContinuation(section, section.continuationSectionTitle(classifyPlaylistSuggestions))
                         if (sections.values.sumOf { it.size } == before) {
                             parseItem(section)?.let { item ->
                                 sections["Continuation"] = sections["Continuation"].orEmpty() + item
@@ -872,21 +936,7 @@ internal object YouTubeResponseParser {
             response.onResponseReceivedEndpoints,
         ).forEach { actions ->
             actions.forEach { element ->
-                val action = element.jsonObject
-                val continuationItems =
-                    action["appendContinuationItemsAction"]
-                        ?.jsonObject
-                        ?.get("continuationItems")
-                        ?.jsonArray
-                        ?: action["reloadContinuationItemsCommand"]
-                            ?.jsonObject
-                            ?.get("continuationItems")
-                            ?.jsonArray
-                        ?: action["appendContinuationItemsCommand"]
-                            ?.jsonObject
-                            ?.get("continuationItems")
-                            ?.jsonArray
-                continuationItems?.let(::processContinuationItems)
+                element.jsonObject.continuationActionItems()?.let(::processContinuationItems)
             }
         }
 
@@ -904,6 +954,7 @@ internal object YouTubeResponseParser {
         sections: MutableMap<String, List<YTItem>>,
         browseIds: MutableMap<String, Pair<String?, String?>>? = null,
         defaultTitle: String? = "Tracks",
+        classifyPlaylistSuggestions: Boolean,
     ) {
         val releaseCard = shelfObj["musicCardShelfRenderer"]?.jsonObject
         if (releaseCard != null) {
@@ -925,7 +976,13 @@ internal object YouTubeResponseParser {
                 ?: return
 
         // A null default drops untitled shelves, such as artist-page promo cards.
-        val title = defaultTitle?.let { shelf.shelfTitle(it) } ?: shelf.shelfTitle(default = "").ifEmpty { return }
+        // A reloading playlist track shelf is still the track list, not suggestions.
+        val title =
+            shelf
+                .shelfTitle(
+                    defaultTitle.orEmpty(),
+                    classifyPlaylistSuggestions && !shelfObj.containsKey("musicPlaylistShelfRenderer"),
+                ).ifEmpty { return }
 
         if (browseIds != null) {
             val endpoint = shelf.shelfNavigationEndpoint()
@@ -952,18 +1009,36 @@ internal object YouTubeResponseParser {
         }
     }
 
-    private fun JsonObject.continuationSectionTitle(): String? {
+    private fun JsonObject.continuationSectionTitle(classifyPlaylistSuggestions: Boolean): String? {
         val shelf =
             this["musicShelfRenderer"]?.jsonObject
                 ?: this["musicCarouselShelfRenderer"]?.jsonObject
                 ?: this["musicPlaylistShelfRenderer"]?.jsonObject
                 ?: this["gridRenderer"]?.jsonObject
                 ?: return null
-        return shelf.shelfTitle(default = "Continuation").takeUnless { it == "Continuation" }
+        return shelf
+            .shelfTitle(
+                "Continuation",
+                classifyPlaylistSuggestions && !containsKey("musicPlaylistShelfRenderer"),
+            ).takeUnless { it == "Continuation" }
     }
 
-    private fun JsonObject.shelfTitle(default: String): String =
-        this["title"].asObject().runText()
+    internal fun JsonObject.playlistSuggestionReloadToken(): String? =
+        this["continuations"].asArray().orEmpty().firstNotNullOfOrNull {
+            it
+                .asObject()
+                ?.get("reloadContinuationData")
+                .asObject()
+                ?.get("continuation")
+                .primitiveText()
+        }
+
+    private fun JsonObject.shelfTitle(
+        default: String,
+        classifyPlaylistSuggestions: Boolean,
+    ): String =
+        "Suggestions".takeIf { classifyPlaylistSuggestions && playlistSuggestionReloadToken() != null }
+            ?: this["title"].asObject().runText()
             ?: this["header"]
                 .asObject()
                 ?.get("musicCarouselShelfBasicHeaderRenderer")

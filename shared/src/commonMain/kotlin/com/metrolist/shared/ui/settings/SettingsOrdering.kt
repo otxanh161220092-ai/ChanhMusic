@@ -73,6 +73,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                         "showLibraryTab",
                         "slimNavigation",
                         "forceBottomNavBar",
+                        "editSidebar",
                         "voiceSearch",
                     )
                 }
@@ -81,12 +82,14 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                     listOf(
                         "audioQuality",
                         "seekDuration",
+                        "seekExtraSeconds",
                         "playbackSpeed",
                         "sponsorBlockEnabled",
                         "skipSilence",
                         "skipSilenceInstant",
                         "autoSkipOnError",
                         "keepPausedOnSongChange",
+                        "playAlongsideOtherApps",
                         "playbackPitch",
                         "varispeed",
                         "audioTrackPlaybackParams",
@@ -96,10 +99,12 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                 SettingsPageId.PLAYER to "queue" -> {
                     listOf(
                         "autoLoadMore",
+                        "classicRecommendations",
                         "autoDownloadOnLike",
                         "autoDownloadSavedCollections",
+                        "autoDownloadPlaylistAdditions",
                         "persistentQueue",
-                        "promptContinuePlayback",
+                        "resumeOnOpenMode",
                         "rememberShuffleRepeat",
                         "persistentShuffle",
                         "legacyShuffle",
@@ -117,7 +122,9 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                         "hideVideoSongs",
                         "hideNonMusicalVideos",
                         "hidePodcasts",
+                        "hidePlaylistRecommendations",
                         "blockAiArtists",
+                        "skipSoundProofArtists",
                         "hideShortSongs",
                         "minimumDuration",
                         "explicitOnly",
@@ -125,11 +132,18 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                 }
 
                 SettingsPageId.LYRICS to "behavior" -> {
-                    listOf("showLyricsOnPlayer", "lyricsAutoScroll", "lyricsClickToSeek", "hideStatusBar")
+                    listOf("showLyricsOnPlayer", "activeLyricsAboveArtwork", "lyricsAutoScroll", "lyricsClickToSeek", "hideStatusBar")
                 }
 
                 SettingsPageId.LYRICS to "display" -> {
-                    listOf("lyricsTextSize", "lyricsColor", "lyricsAnimation", "lyricsLineSpacing", "subtitleTextSize")
+                    listOf(
+                        "lyricsTextSize",
+                        "lyricsColor",
+                        "lyricsAnimation",
+                        "lyricsAlwaysShowBackgroundLines",
+                        "lyricsLineSpacing",
+                        "subtitleTextSize",
+                    )
                 }
 
                 SettingsPageId.LYRICS to "accessibility" -> {
@@ -156,10 +170,13 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                 SettingsPageId.PLAYER_STYLE to "layout" -> {
                     listOf(
                         "playerType",
+                        "playerActionsAtBottom",
                         "playerThumbnailStyle",
                         "roundedPlayButton",
+                        "monochromePlayerControls",
                         "immersivePlayer",
                         "showPlayerCastButton",
+                        "showPlayerCollapseButton",
                         "musicVideoPlaybackEnabled",
                         "showPlayerVideoButton",
                         "musicVideoQuality",

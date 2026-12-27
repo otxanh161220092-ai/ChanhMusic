@@ -1,7 +1,10 @@
 package com.metrolist.android.playback
 
+import com.metrolist.android.deviceconnect.AndroidDeviceConnect
+import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.shared.cast.CastDevice
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.indexOfPlaylistOccurrence
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.PlaybackUiState
@@ -17,6 +20,20 @@ class AndroidPlaybackController(
     private val connection: PlayerConnection,
     scope: CoroutineScope,
 ) : PlaybackController {
+    override val playbackVolume = connection.volume
+    override val playbackCommandGeneration: Long get() = connection.playbackCommandGeneration
+    override val playbackCommands = connection.playbackCommands
+    override val explicitPlaybackGeneration: Long get() = connection.explicitPlaybackGeneration
+
+    override fun reserveExplicitPlaybackGeneration(): Long = connection.reserveExplicitPlaybackGeneration()
+
+    override val wrappedSoundtrackAllowed =
+        combine(
+            connection.castState,
+            AndroidListenTogetherManager.playbackRequired,
+            AndroidDeviceConnect.manager.remote.state,
+        ) { cast, inRoom, remote -> !cast.isConnected && !inRoom && remote.sessionId == null }
+
     private val baseState =
         combine(
             connection.currentSong,
@@ -62,8 +79,10 @@ class AndroidPlaybackController(
         queue: List<SongItem>,
         songsOnly: Boolean,
     ) {
+        if (queue.isEmpty() && !songsOnly) return connection.playSong(song, "")
         val songs = queue.ifEmpty { listOf(song) }
-        connection.playQueue(songs, songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0), songsOnly = songsOnly)
+        val index = songs.indexOfPlaylistOccurrence(song)
+        connection.playQueue(songs, index.coerceAtLeast(0), songsOnly = songsOnly)
     }
 
     override fun shuffleQueue(
@@ -72,9 +91,21 @@ class AndroidPlaybackController(
         songsOnly: Boolean,
     ) = connection.shuffleQueue(songs, queueTitle, songsOnly = songsOnly)
 
+    override fun playQueueAtGeneration(
+        expectedGeneration: Long,
+        songs: List<SongItem>,
+        shuffle: Boolean,
+    ) = connection.playQueueAtGeneration(expectedGeneration, songs, shuffle)
+
     override fun currentPositionMs(): Long = connection.currentPositionMs()
 
     override fun togglePlayPause() = connection.togglePlayPause()
+
+    override fun pausePlayback() = connection.pausePlayback()
+
+    override fun resumePlayback() = connection.resumePlayback()
+
+    override val wantsPlayback: Boolean get() = connection.wantsPlayback
 
     override fun seekTo(positionMs: Long) = connection.seekTo(positionMs)
 
@@ -83,9 +114,17 @@ class AndroidPlaybackController(
         source: PlaybackSeekSource,
     ) = connection.seekTo(positionMs, source)
 
+    override val canSkipNext get() = connection.canSkipNext.value
+    override val canSkipNextFlow get() = connection.canSkipNext
+    override val podcastSeekActive get() = connection.podcastSeekActive
+
     override fun skipToNext() = connection.skipToNext()
 
     override fun skipToPrevious() = connection.skipToPrevious()
+
+    override fun skipToNextTrack() = connection.skipToNextTrack()
+
+    override fun skipToPreviousTrack() = connection.skipToPreviousTrack()
 
     override fun setPlaybackSpeed(speed: Float) = connection.setPlaybackSpeed(speed)
 
@@ -111,6 +150,10 @@ class AndroidPlaybackController(
 
     override fun stopSleepTimerAfterCurrentSong(fadeOut: Boolean) {
         connection.stopAfterCurrentSong(fadeOut)
+    }
+
+    override fun stopSleepTimerAtEndOfPlaylist(fadeOut: Boolean) {
+        connection.stopAtEndOfPlaylist(fadeOut)
     }
 
     override fun cancelSleepTimer() {

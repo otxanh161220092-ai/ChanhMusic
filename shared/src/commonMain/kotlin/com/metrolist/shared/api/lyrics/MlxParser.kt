@@ -87,7 +87,7 @@ object MlxParser {
                     ?.lowercase()
             if (section != null && section in SECTION_NAMES) {
                 current = section
-                sections.getOrPut(current) { mutableListOf() }
+                val _ = sections.getOrPut(current) { mutableListOf() }
             } else if (current.isNotEmpty()) {
                 sections[current]?.add(rawLine)
             }
@@ -95,7 +95,7 @@ object MlxParser {
 
         val agents = parseAgents(sections["agents"] ?: emptyList(), parseKeyValue(sections["agentcolors"] ?: emptyList()))
         val parsedSongParts = mutableListOf<MlxSongPart>()
-        val mainLines = parseLyricsSection(sections["lyrics"] ?: emptyList(), agents, parsedSongParts)
+        val mainLines = parseLyricsSection(sections["lyrics"] ?: emptyList(), parsedSongParts)
         val externalSongParts = parseSongParts(sections["songparts"] ?: sections["song_parts"] ?: emptyList())
         val combinedSongParts = if (parsedSongParts.isNotEmpty()) parsedSongParts else externalSongParts
 
@@ -139,11 +139,9 @@ object MlxParser {
         val romanSection = sections["romanlyrics"] ?: sections["roman_lyrics"]
         val romanizedLines =
             if (!romanSection.isNullOrEmpty()) {
-                val romanLines = parseLyricsSection(romanSection, agents)
-                val romanMap = romanLines.groupBy { it.time }.mapValues { (_, lines) -> ArrayDeque(lines) }
+                val matches = matchAuxiliaryLyrics(linesWithSongParts, parseLyricsSection(romanSection))
                 linesWithSongParts.mapIndexed { index, mainEntry ->
-                    val matchingRoman =
-                        romanMap[mainEntry.time]?.removeFirstOrNull() ?: romanLines.getOrNull(index).takeIf { mainEntry.time !in romanMap }
+                    val matchingRoman = matches[index]
                     if (matchingRoman != null) {
                         mainEntry.copy(
                             romanizedText = matchingRoman.text.takeIf { it.isNotBlank() },
@@ -162,12 +160,9 @@ object MlxParser {
         val translatedSection = (sections["translatedlyrics"] ?: sections["translated_lyrics"]).takeIf { translationMatches }
         val finalLines =
             if (!translatedSection.isNullOrEmpty()) {
-                val translatedLines = parseLyricsSection(translatedSection, agents)
-                val translatedMap = translatedLines.groupBy { it.time }.mapValues { (_, lines) -> ArrayDeque(lines) }
+                val matches = matchAuxiliaryLyrics(romanizedLines, parseLyricsSection(translatedSection))
                 romanizedLines.mapIndexed { index, mainEntry ->
-                    val matchingTranslation =
-                        translatedMap[mainEntry.time]?.removeFirstOrNull()
-                            ?: translatedLines.getOrNull(index).takeIf { mainEntry.time !in translatedMap }
+                    val matchingTranslation = matches[index]
                     mainEntry.copy(
                         translatedText = matchingTranslation?.text?.takeIf { it.isNotBlank() },
                         backgroundTranslatedText = matchingTranslation?.backgroundText?.takeIf { it.isNotBlank() },
@@ -199,6 +194,20 @@ object MlxParser {
         ).let { document ->
             if (applyLrcOffset) document.withLrcOffset(lrcOffsetMs(text)) else document
         }.withValidatedRomanization()
+    }
+
+    private fun matchAuxiliaryLyrics(
+        mainLines: List<LyricsEntry>,
+        auxiliaryLines: List<LyricsEntry>,
+    ): List<LyricsEntry?> {
+        val byTime = auxiliaryLines.indices.groupBy { auxiliaryLines[it].time }.mapValues { (_, indices) -> ArrayDeque(indices) }
+        val reserved = BooleanArray(auxiliaryLines.size)
+        // Keep each timestamped match available to its own occurrence before applying the legacy positional fallback.
+        val exact = mainLines.map { byTime[it.time]?.removeFirstOrNull()?.also { index -> reserved[index] = true } }
+        return mainLines.mapIndexed { index, line ->
+            val position = exact[index] ?: index.takeIf { it in auxiliaryLines.indices && !reserved[it] && line.time !in byTime }
+            position?.let(auxiliaryLines::get)
+        }
     }
 
     private fun MlxDocument.withValidatedRomanization(): MlxDocument {
@@ -358,7 +367,6 @@ object MlxParser {
 
     private fun parseLyricsSection(
         lines: List<String>,
-        agents: Map<String, AgentInfo>,
         outSongParts: MutableList<MlxSongPart>? = null,
     ): List<LyricsEntry> {
         val joinedLines = mutableListOf<String>()
@@ -469,11 +477,12 @@ object MlxParser {
             val bgContent = bgMatch?.groupValues?.get(1)
             val nextStart = lineStarts.getOrNull(lineStarts.binarySearch(startMs).let { if (it >= 0) it + 1 else -it - 1 })
             val wordEnd = endMs ?: nextStart
-            val (mainText, mainWords) = parseContent(mainContent, startMs, wordEnd)
+            val explicitStart = startMs.takeIf { headerMatch != null }
+            val (mainText, mainWords) = parseContent(mainContent, explicitStart, wordEnd)
 
             val bgWords: List<WordTimestamp>? =
                 if (!bgContent.isNullOrBlank()) {
-                    val (_, parsed) = parseContent(bgContent, startMs, wordEnd)
+                    val (_, parsed) = parseContent(bgContent, explicitStart, wordEnd)
                     parsed?.map { it.copy(isBackground = true) }
                 } else {
                     null
@@ -495,11 +504,11 @@ object MlxParser {
                             header?.groupValues?.get(1)?.let(::tsToMs)
                                 ?: mainWords?.firstOrNull()?.startTime?.let { (it * 1000).toLong() } ?: startMs,
                         text = mainText,
-                        words = if (isBackground) allWords?.map { it.copy(isBackground = true) } else allWords,
+                        words = allWords,
                         agent = agentId,
                         endTime = endMs,
                         isBackground = isBackground,
-                        backgroundText = bgContent?.let { parseContent(it, startMs, endMs).first },
+                        backgroundText = bgContent?.let { parseContent(it, explicitStart, endMs).first },
                         songPart = currentSongPart,
                     ),
                 )
@@ -548,7 +557,7 @@ object MlxParser {
     /** Preserves syllable spacing; only trailing spaces move into WordTimestamp.hasTrailingSpace. */
     private fun parseContent(
         content: String,
-        lineStartMs: Long,
+        lineStartMs: Long?,
         lineEndMs: Long?,
     ): Pair<String, List<WordTimestamp>?> {
         val markers = WORD_TS.findAll(content).toList()
@@ -560,8 +569,9 @@ object MlxParser {
         val words = mutableListOf<WordTimestamp>()
         val textBuf = StringBuilder()
 
-        var pendingText: String? = null
+        var pendingText: String? = content.substring(0, markers.first().range.first).takeIf(String::isNotBlank)
         var pendingStartMs = 0L
+        pendingText?.let(textBuf::append)
 
         fun flushPending(endMs: Long) {
             val raw = pendingText ?: return
@@ -582,6 +592,10 @@ object MlxParser {
         for (i in markers.indices) {
             val marker = markers[i]
             val markerMs = groupsToMs(marker.groupValues[1], marker.groupValues[2], marker.groupValues[3])
+            if (i == 0) {
+                // The line tag can also start the first word in enhanced LRC.
+                pendingStartMs = lineStartMs?.coerceAtMost(markerMs) ?: markerMs
+            }
 
             val segStart = marker.range.last + 1
             val segEnd = if (i + 1 < markers.size) markers[i + 1].range.first else content.length

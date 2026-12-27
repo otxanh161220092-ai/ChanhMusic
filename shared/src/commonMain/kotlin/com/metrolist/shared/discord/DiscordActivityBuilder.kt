@@ -1,6 +1,21 @@
 package com.metrolist.shared.discord
 
+import com.metrolist.shared.backup.isYouTubeVideoId
 import com.metrolist.shared.model.SongItem
+
+internal class DiscordTemplateIds(
+    song: SongItem?,
+) {
+    private val remote = song?.takeUnless { it.isLocal || it.id.startsWith("local_") }
+    val songId = remote?.id?.takeIf(::isYouTubeVideoId).orEmpty()
+    val artistId =
+        remote
+            ?.artists
+            ?.firstOrNull()
+            ?.id
+            .orEmpty()
+    val albumId = remote?.album?.id.orEmpty()
+}
 
 object DiscordActivityBuilder {
     fun build(
@@ -25,6 +40,7 @@ object DiscordActivityBuilder {
         basicBtn1Label: String = DiscordDefaults.BUTTON1_LABEL,
         basicBtn2Label: String = DiscordDefaults.BUTTON2_LABEL,
         unknownAlbum: String = "",
+        albumTemplate: String = DiscordDefaults.ALBUM_TEMPLATE,
     ): DiscordActivity {
         val state: String
         val details: String?
@@ -33,8 +49,11 @@ object DiscordActivityBuilder {
         val renderedBtn2Label: String?
         val renderedBtn2Url: String?
 
-        val artistId = song.artists.firstOrNull()?.id ?: ""
-        val albumId = song.album?.id ?: ""
+        val ids = DiscordTemplateIds(song)
+        val songId = ids.songId
+        val songUrl = songId.takeIf { it.isNotEmpty() }?.let { "${DiscordDefaults.YOUTUBE_WATCH_URL}$it" }
+        val artistId = ids.artistId
+        val albumId = ids.albumId
 
         if (advancedMode) {
             state =
@@ -43,7 +62,7 @@ object DiscordActivityBuilder {
                     songTitle,
                     artistName,
                     albumName,
-                    song.id,
+                    songId,
                     artistId,
                     albumId,
                     unknownAlbum,
@@ -54,7 +73,7 @@ object DiscordActivityBuilder {
                     songTitle,
                     artistName,
                     albumName,
-                    song.id,
+                    songId,
                     artistId,
                     albumId,
                     unknownAlbum,
@@ -66,7 +85,7 @@ object DiscordActivityBuilder {
                         songTitle,
                         artistName,
                         albumName,
-                        song.id,
+                        songId,
                         artistId,
                         albumId,
                         unknownAlbum,
@@ -81,7 +100,7 @@ object DiscordActivityBuilder {
                         songTitle,
                         artistName,
                         albumName,
-                        song.id,
+                        songId,
                         artistId,
                         albumId,
                         unknownAlbum,
@@ -96,7 +115,7 @@ object DiscordActivityBuilder {
                         songTitle,
                         artistName,
                         albumName,
-                        song.id,
+                        songId,
                         artistId,
                         albumId,
                         unknownAlbum,
@@ -111,7 +130,7 @@ object DiscordActivityBuilder {
                         songTitle,
                         artistName,
                         albumName,
-                        song.id,
+                        songId,
                         artistId,
                         albumId,
                         unknownAlbum,
@@ -123,7 +142,7 @@ object DiscordActivityBuilder {
             state = artistName
             details = songTitle
             renderedBtn1Label = basicBtn1Label
-            renderedBtn1Url = "${DiscordDefaults.YOUTUBE_WATCH_URL}${song.id}"
+            renderedBtn1Url = songUrl
             renderedBtn2Label = basicBtn2Label
             renderedBtn2Url = DiscordDefaults.BUTTON2_URL
         }
@@ -135,7 +154,7 @@ object DiscordActivityBuilder {
                     songTitle,
                     artistName,
                     albumName,
-                    song.id,
+                    songId,
                     artistId,
                     albumId,
                     unknownAlbum,
@@ -152,13 +171,28 @@ object DiscordActivityBuilder {
             startTimestamp = startTimestamp,
             endTimestamp = endTimestamp,
             largeImage = song.thumbnail,
-            largeText = albumName,
+            largeText =
+                if (advancedMode) {
+                    DiscordTemplateRenderer.render(
+                        albumTemplate.ifEmpty { DiscordDefaults.ALBUM_TEMPLATE },
+                        songTitle,
+                        artistName,
+                        albumName,
+                        songId,
+                        artistId,
+                        albumId,
+                        unknownAlbum,
+                    )
+                } else {
+                    albumName
+                },
             smallImage = artistThumbnail,
             smallText = artistName,
             button1Label = renderedBtn1Label,
             button1Url = renderedBtn1Url,
             button2Label = renderedBtn2Label,
             button2Url = renderedBtn2Url,
+            songUrl = songUrl,
         )
     }
 }

@@ -54,6 +54,7 @@ internal val navigationSavedStateConfiguration =
                     subclass(Screen.Settings::class, Screen.Settings.serializer())
                     subclass(Screen.SettingsPage::class, Screen.SettingsPage.serializer())
                     subclass(Screen.Statistics::class, Screen.Statistics.serializer())
+                    subclass(Screen.Wrapped::class, Screen.Wrapped.serializer())
                     subclass(Screen.StatisticsDetail::class, Screen.StatisticsDetail.serializer())
                     subclass(Screen.Recognition::class, Screen.Recognition.serializer())
                     subclass(Screen.RecognitionHistory::class, Screen.RecognitionHistory.serializer())
@@ -232,7 +233,11 @@ class Navigator(
                 requestedRoute
             }
         if (clearForwardRoutes) state.forwardRoutes.clear()
-        if (route in state.backStacks) {
+        // launchId refreshes Settings content, not the logical back-stack destination.
+        if (previous is Screen.SettingsPage && route is Screen.SettingsPage && previous.page == route.page) {
+            val stack = state.backStacks.getValue(state.topLevelRoute)
+            if (previous != route) stack[stack.lastIndex] = route
+        } else if (route in state.backStacks) {
             if (route == state.topLevelRoute) {
                 val stack = state.backStacks.getValue(route)
                 while (stack.size > 1) stack.removeLastOrNull()

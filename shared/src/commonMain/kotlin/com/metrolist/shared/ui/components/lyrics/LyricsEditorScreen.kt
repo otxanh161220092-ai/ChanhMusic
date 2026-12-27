@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -90,6 +90,7 @@ import com.metrolist.shared.repository.LyricsEditorAutosave
 import com.metrolist.shared.repository.LyricsRepository
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.BasicAlertDialog
+import com.metrolist.shared.ui.components.DropdownMenu
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.playback.LocalPlaybackController
@@ -122,14 +123,21 @@ fun LyricsEditorScreen(
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var reverting by remember { mutableStateOf(false) }
-    var importText by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf(false) }
+    val importText = remember { TextFieldState() }
+    var rejectedImportText by remember { mutableStateOf<String?>(null) }
+    val importError = rejectedImportText != null
     val textState = remember(songId) { LyricsEditorTextState(editor) }
     val textFieldState = textState.field
     val failed by autosave.failed.collectAsState()
     val playback = LocalPlaybackController.current
     val clipboard = LocalClipboard.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    LaunchedEffect(importText) {
+        snapshotFlow { importText.text.toString() }.collect {
+            if (importText.text.toString() != rejectedImportText) rejectedImportText = null
+        }
+    }
 
     fun syncInput() {
         val before = editor.current
@@ -383,18 +391,17 @@ fun LyricsEditorScreen(
             title = { Text(stringResource(Res.string.lyrics_editor_import)) },
             text = {
                 Column {
-                    OutlinedTextField(value = importText, onValueChange = {
-                        importText = it
-                        importError = false
-                    }, modifier = Modifier.fillMaxWidth(), isError = importError)
+                    OutlinedTextField(state = importText, modifier = Modifier.fillMaxWidth(), isError = importError)
                     if (importError) Text(stringResource(Res.string.lyrics_editor_import_error), color = errorColor)
                 }
             },
             confirmButton = {
-                TextButton(enabled = importText.isNotBlank(), onClick = {
+                TextButton(enabled = importText.text.isNotBlank(), onClick = {
                     syncInput()
                     val before = editor.current
-                    if (editor.import(importText)) {
+                    val submitted = importText.text.toString()
+                    if (editor.import(submitted)) {
+                        rejectedImportText = null
                         textState.resetInput()
                         revision++
                         if (before.text != editor.current.text ||
@@ -404,7 +411,7 @@ fun LyricsEditorScreen(
                         }
                         importing = false
                     } else {
-                        importError = true
+                        rejectedImportText = submitted
                     }
                 }) { Text(stringResource(Res.string.lyrics_editor_import)) }
             },
@@ -412,10 +419,11 @@ fun LyricsEditorScreen(
         )
     }
     PopupVisibility(visible = exporting) {
+        val exportText = remember(current.json) { TextFieldState(current.json) }
         AlertDialog(
             onDismissRequest = { exporting = false },
             title = { Text(stringResource(Res.string.lyrics_editor_export)) },
-            text = { OutlinedTextField(value = current.json, onValueChange = {}, readOnly = true, modifier = Modifier.fillMaxWidth()) },
+            text = { OutlinedTextField(state = exportText, readOnly = true, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {

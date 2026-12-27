@@ -1,65 +1,135 @@
 package com.metrolist.shared.settings
 
+import com.metrolist.shared.constants.IosErasedSecretsKey
 import com.russhwolf.settings.MapSettings
-import com.russhwolf.settings.Settings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IosSecureSettingsTest {
-    private val key = "innerTubeCookie"
+    private class FakeKeychain : SecretStore {
+        val items = mutableMapOf<String, String>()
+        var locked = false
+        var rejectWrites = false
+
+        override fun read(key: String): String? {
+            check(!locked)
+            return items[key]
+        }
+
+        override fun write(
+            key: String,
+            value: String,
+        ) {
+            check(!locked && !rejectWrites)
+            items[key] = value
+        }
+
+        override fun remove(key: String) {
+            check(!locked)
+            items.remove(key)
+        }
+    }
+
+    private val defaults = MapSettings()
+    private val keychain = FakeKeychain()
+
+    private fun launch() = IosSecureSettings(defaults, keychain)
 
     @Test
-    fun migrationPreservesExistingSecureValueAndMovesOtherPlaintextSecrets() {
-        val plain =
-            MapSettings().apply {
-                putString(key, "old")
-                putString("visitorData", "visitor")
-                putString("ordinary", "value")
-            }
-        val secure = MapSettings().apply { putString(key, "new") }
-        val settings = IosSecureSettings(plain, secure)
-        assertEquals("new", settings.getStringOrNull(key))
-        assertEquals("visitor", secure.getStringOrNull("visitorData"))
-        assertFalse(plain.hasKey(key))
-        assertFalse(plain.hasKey("visitorData"))
-        settings.remove(key)
-        assertFalse(secure.hasKey(key))
-        settings.clear()
-        assertTrue(secure.keys.isEmpty())
-        assertTrue(plain.keys.isEmpty())
+    fun secretsLockedAtLaunchMoveToOneItemAfterUnlock() {
+        keychain.items += mapOf(COOKIE to "old", ACCOUNT to "account")
+        keychain.locked = true
+        val settings = launch()
+        assertTrue(settings.secretRecoveryPending)
+        assertNull(settings.getStringOrNull(COOKIE))
+
+        keychain.locked = false
+        assertTrue(settings.recover())
+        assertEquals("old", settings.getStringOrNull(COOKIE))
+        assertEquals(setOf(IOS_SECRETS_ITEM), keychain.items.keys)
+        assertEquals("account", launch().getStringOrNull(ACCOUNT))
     }
 
     @Test
-    fun failedMigrationRetainsPlaintextAndFailedLogoutIsReported() {
-        val plain = MapSettings().apply { putString(key, "preserved") }
-        val secure = MapSettings()
-        val failing =
-            object : Settings by secure {
-                override fun putString(
-                    key: String,
-                    value: String,
-                ) {
-                    error("Keychain unavailable")
-                }
+    fun separateItemsAndPlaintextSurviveARejectedMigration() {
+        keychain.items[COOKIE] = "old"
+        defaults.putString(ACCOUNT, "plaintext")
+        keychain.rejectWrites = true
+        launch()
+        assertEquals("old", keychain.items[COOKIE])
+        assertEquals("plaintext", defaults.getStringOrNull(ACCOUNT))
 
-                override fun remove(key: String) {
-                    error("Keychain unavailable")
-                }
+        keychain.rejectWrites = false
+        launch()
+        assertNull(defaults.getStringOrNull(ACCOUNT))
+        val settings = launch()
+        assertEquals("old", settings.getStringOrNull(COOKIE))
+        assertEquals("plaintext", settings.getStringOrNull(ACCOUNT))
+    }
 
-                override fun clear() {
-                    error("Keychain unavailable")
-                }
-            }
-        assertFailsWith<IllegalStateException> { IosSecureSettings(plain, failing) }
-        assertEquals("preserved", plain.getStringOrNull(key))
-        secure.putString(key, "secure")
-        val settings = IosSecureSettings(plain, failing)
-        assertFailsWith<IllegalStateException> { settings.remove(key) }
-        assertEquals("secure", secure.getStringOrNull(key))
-        assertFailsWith<IllegalStateException> { settings.clear() }
-        assertEquals("secure", secure.getStringOrNull(key))
+    @Test
+    fun signOutSurvivesARestartWhenTheKeychainRejectsIt() {
+        launch().putString(COOKIE, "old")
+        keychain.rejectWrites = true
+        launch().putString(COOKIE, "")
+        assertNull(launch().getStringOrNull(COOKIE))
+
+        keychain.rejectWrites = false
+        launch()
+        assertFalse("old" in keychain.items.getValue(IOS_SECRETS_ITEM))
+    }
+
+    @Test
+    fun signOutWhileLockedSurvivesARestart() {
+        launch().putString(COOKIE, "old")
+        keychain.locked = true
+        launch().putString(COOKIE, "")
+        launch()
+        keychain.locked = false
+        assertNull(launch().getStringOrNull(COOKIE))
+    }
+
+    @Test
+    fun anOldErasureKeepsASecretStoredSince() {
+        launch().putString(COOKIE, "old")
+        keychain.rejectWrites = true
+        launch().putString(COOKIE, "")
+        val erasure = defaults.getString(IosErasedSecretsKey, "")
+        keychain.rejectWrites = false
+        launch().putString(COOKIE, "new")
+
+        // The process ended after the Keychain accepted the new secret and before the erasure was cleared.
+        defaults.putString(IosErasedSecretsKey, erasure)
+        assertEquals("new", launch().getStringOrNull(COOKIE))
+    }
+
+    @Test
+    fun undoingARejectedRestoreKeepsTheOriginalSecrets() {
+        val original = listOf(secret(COOKIE, "old"), secret(ACCOUNT, "account"))
+        launch().applyBatch(original, emptySet())
+        keychain.rejectWrites = true
+        val settings = launch()
+        settings.applyBatch(listOf(secret(COOKIE, "imported")), setOf(COOKIE, ACCOUNT))
+        assertFailsWith<IllegalStateException> { settings.checkSecretsSaved() }
+        settings.applyBatch(original, emptySet())
+        settings.checkSecretsSaved()
+
+        val restarted = launch()
+        assertEquals("old", restarted.getStringOrNull(COOKIE))
+        assertEquals("account", restarted.getStringOrNull(ACCOUNT))
+    }
+
+    private fun secret(
+        key: String,
+        value: String,
+    ) = PortableSetting(key, SettingType.STRING, value)
+
+    private companion object {
+        const val COOKIE = "innerTubeCookie"
+        const val ACCOUNT = "dataSyncId"
     }
 }

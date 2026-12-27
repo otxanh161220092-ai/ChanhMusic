@@ -25,6 +25,8 @@ import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.AiSlopBlocklist
 import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.SongShareLink
+import com.metrolist.shared.settings.updateDefaultOpenTab
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -35,22 +37,27 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
     val settings = Settings.shared
     val scope = rememberCoroutineScope()
     val blocklistDescription = stringResource(Res.string.block_ai_slop_artists_desc)
-    val blocklistLink =
-        buildAnnotatedString {
-            append(blocklistDescription)
-            val sourceName = AiSlopBlocklist.CONTRIBUTION_URL.substringAfterLast('/')
-            val sourceIndex = blocklistDescription.indexOf(sourceName)
-            val start = if (sourceIndex >= 0) sourceIndex else length.also { append(" ") } + 1
-            if (sourceIndex < 0) append(AiSlopBlocklist.CONTRIBUTION_URL)
-            addLink(
-                LinkAnnotation.Url(
-                    AiSlopBlocklist.CONTRIBUTION_URL,
-                    TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)),
-                ),
-                start,
-                if (sourceIndex >= 0) start + sourceName.length else length,
-            )
-        }
+    val linkColor = MaterialTheme.colorScheme.primary
+
+    fun sourceLink(
+        description: String,
+        url: String,
+        sourceName: String = url.substringAfterLast('/'),
+    ) = buildAnnotatedString {
+        append(description)
+        val sourceIndex = description.indexOf(sourceName)
+        val start = if (sourceIndex >= 0) sourceIndex else length.also { append(" ") } + 1
+        if (sourceIndex < 0) append(url)
+        addLink(
+            LinkAnnotation.Url(
+                url,
+                TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+            ),
+            start,
+            if (sourceIndex >= 0) start + sourceName.length else length,
+        )
+    }
+    val soundProofDescription = stringResource(Res.string.skip_soundproof_artists_desc)
     page(
         id = SettingsPageId.CONTENT,
         title = stringResource(Res.string.settings_content_title),
@@ -135,13 +142,27 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 id = "blockAiArtists",
                 title = stringResource(Res.string.block_ai_slop_artists),
                 description = blocklistDescription,
-                annotatedDescription = blocklistLink,
+                annotatedDescription = sourceLink(blocklistDescription, AiSlopBlocklist.CONTRIBUTION_URL),
                 checked = settings.blockAiSlopArtists,
             ) {
                 settings.blockAiSlopArtists = it
                 BlockedContent.contentFiltersChanged()
                 if (it) scope.launch { BlockedContent.refreshAiSlopBlocklist(force = true) }
                 host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
+            }
+            if (host.platform == SettingsPlatform.ANDROID) {
+                switch(
+                    id = "skipSoundProofArtists",
+                    title = stringResource(Res.string.skip_soundproof_artists),
+                    description = soundProofDescription,
+                    annotatedDescription =
+                        sourceLink(
+                            soundProofDescription,
+                            "https://github.com/NuclearBlox/SoundProof-Dumps",
+                            "SoundProof",
+                        ),
+                    checked = settings.skipSoundProofArtists,
+                ) { settings.skipSoundProofArtists = it }
             }
             switch(
                 id = "hideVideoSongs",
@@ -200,8 +221,19 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 checked = settings.hidePodcasts,
             ) {
                 settings.hidePodcasts = it
+                if (it && settings.defaultOpenTab == "PODCASTS") {
+                    settings.updateDefaultOpenTab("LIBRARY")
+                }
                 BlockedContent.contentFiltersChanged()
                 host.onSettingChanged(SettingsChangeEffect.CONTENT, null)
+            }
+            switch(
+                id = "hidePlaylistRecommendations",
+                title = stringResource(Res.string.hide_playlist_recommendations),
+                description = stringResource(Res.string.hide_playlist_recommendations_desc),
+                checked = settings.hidePlaylistRecommendations,
+            ) {
+                settings.hidePlaylistRecommendations = it
             }
         }
         val artistIconSourceChoices = host.hostChoices[SettingsHostChoice.ARTIST_ICON_SOURCE].orEmpty()
@@ -229,6 +261,21 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                     ) { host.onHostChoiceSelected(SettingsHostChoice.ARTIST_BANNER_SOURCE, it) }
                 }
             }
+        }
+        val songShareLinkChoices =
+            listOf(
+                SettingsChoice(SongShareLink.YOUTUBE_MUSIC.name, stringResource(Res.string.youtube_music)),
+                SettingsChoice(SongShareLink.SONG_LINK.name, stringResource(Res.string.song_link)),
+            )
+        group("sharing", stringResource(Res.string.share)) {
+            choice(
+                id = "songShareLink",
+                title = stringResource(Res.string.song_share_link),
+                valueLabel = songShareLinkChoices.firstOrNull { it.id == settings.songShareLink }?.label,
+                choices = songShareLinkChoices,
+                selectedChoiceId = settings.songShareLink,
+                description = stringResource(Res.string.song_share_link_description),
+            ) { settings.songShareLink = it }
         }
         group(
             "autoPlaylists",
@@ -271,20 +318,24 @@ internal fun SettingsUiRegistryBuilder.registerContentSettings(host: SharedSetti
                 settings.showCachedPlaylist = it
             }
         }
-        if (host.homeSections.isNotEmpty()) {
-            group(
-                id = "homeSections",
-                title = stringResource(Res.string.settings_home_sections),
-                description = stringResource(Res.string.settings_home_sections_description),
-            ) {
-                host.homeSections.forEach { section ->
-                    switch(
-                        id = "homeSection:${section.id}",
-                        title = section.title,
-                        description = section.description,
-                        checked = section.visible,
-                    ) { visible -> host.onHomeSectionVisibilityChanged(section.preferenceKey, visible) }
-                }
+        group(
+            id = "homeSections",
+            title = stringResource(Res.string.settings_home_sections),
+            description = stringResource(Res.string.settings_home_sections_description),
+        ) {
+            switch(
+                id = "showOnlySelectedHomeSections",
+                title = stringResource(Res.string.settings_home_sections_selected_only),
+                description = stringResource(Res.string.settings_home_sections_selected_only_description),
+                checked = settings.showOnlySelectedHomeSections,
+            ) { settings.showOnlySelectedHomeSections = it }
+            host.homeSections.forEach { section ->
+                switch(
+                    id = "homeSection:${section.id}",
+                    title = section.title,
+                    description = section.description,
+                    checked = section.visible,
+                ) { visible -> host.onHomeSectionVisibilityChanged(section.preferenceKey, visible) }
             }
         }
     }

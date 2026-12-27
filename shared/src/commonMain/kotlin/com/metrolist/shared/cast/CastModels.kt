@@ -33,6 +33,10 @@ enum class CastError {
     PLAYBACK_FAILED,
     STREAM_PORT_UNAVAILABLE,
     STREAM_UNREACHABLE,
+    BACKGROUND_EXPIRED,
+    LISTEN_TOGETHER_ACTIVE,
+    SONOS_UPNP_DISABLED,
+    RECEIVER_TAKEN_OVER,
 }
 
 data class CastState(
@@ -52,7 +56,21 @@ data class CastState(
 ) {
     val isConnected: Boolean
         get() = status == CastConnectionStatus.CONNECTED && device != null
+
+    // Receivers report playing while they load or rebuffer.
+    val isActivelyPlaying: Boolean
+        get() = isPlaying && !isBuffering
 }
+
+fun castVolumePercent(volume: Float): Int {
+    val normalized = volume.coerceIn(0f, 1f)
+    val truncated = (normalized * 100).toInt()
+    // Recover an integer percentage converted to Float without rounding genuinely fractional levels.
+    val nextPercent = truncated + 1
+    return if (normalized == nextPercent / 100f) nextPercent else truncated
+}
+
+fun dlnaVolumePercent(volume: Float): Int = castVolumePercent(volume)
 
 internal fun acceptedCastPlaybackEnd(
     receiverHasEnded: Boolean,
@@ -74,6 +92,22 @@ internal fun castPlaybackEndedNearDuration(
 ): Boolean =
     wasPlaying && isStopped && durationMs > 0L &&
         maxOf(positionMs, lastPlayingPositionMs) >= durationMs - 1_500L - pollIntervalMs.coerceAtLeast(0L)
+
+internal fun castPlaybackRestartedNearDuration(
+    wasPlaying: Boolean,
+    isPlaying: Boolean,
+    sameMedia: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    lastPlayingPositionMs: Long,
+    pollIntervalMs: Long = 0L,
+): Boolean {
+    val pollToleranceMs = pollIntervalMs.coerceAtLeast(0L)
+    return wasPlaying && isPlaying && sameMedia && durationMs > 0L &&
+        lastPlayingPositionMs >= durationMs - 1_500L - pollToleranceMs &&
+        positionMs <= maxOf(1_500L, pollToleranceMs * 2L) &&
+        lastPlayingPositionMs - positionMs >= durationMs / 2L
+}
 
 fun CastState.forQueueEntry(queue: MusicQueueState): CastState? {
     val current = queue.entries.getOrNull(queue.currentIndex) ?: return null

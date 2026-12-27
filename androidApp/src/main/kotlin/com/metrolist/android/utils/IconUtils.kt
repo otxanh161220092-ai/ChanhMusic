@@ -8,89 +8,24 @@ package com.metrolist.android.utils
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.annotation.DrawableRes
-import com.metrolist.android.R
-import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.app_icon_arctic_haze
-import com.metrolist.shared.generated.resources.app_icon_gradient
-import com.metrolist.shared.generated.resources.app_icon_lavender_leap
-import com.metrolist.shared.generated.resources.app_icon_metromallow
-import com.metrolist.shared.generated.resources.app_icon_original
-import com.metrolist.shared.generated.resources.app_icon_pride_special
-import com.metrolist.shared.generated.resources.app_icon_static
-import com.metrolist.shared.generated.resources.app_icon_zenith_black
-import com.metrolist.shared.generated.resources.app_icon_zenith_white
 import com.metrolist.shared.settings.Settings
-import org.jetbrains.compose.resources.StringResource
+import com.metrolist.shared.ui.settings.AppIcon
 
 private const val MANIFEST_PACKAGE = "com.metrolist.android"
-private val LEGACY_ALIAS_NAMES = listOf("MainActivityDefault", "MainActivityDynamic", "MainActivityDynamicBg")
 
-enum class AppIcon(
-    val aliasName: String,
-    val labelRes: StringResource,
-    @DrawableRes val previewRes: Int,
-    @DrawableRes val previewBackgroundRes: Int? = null,
-    val enabledByDefault: Boolean = false,
-) {
-    ORIGINAL(
-        aliasName = "MainActivityOriginal",
-        labelRes = Res.string.app_icon_original,
-        previewRes = R.drawable.ic_launcher_foreground,
-        previewBackgroundRes = R.drawable.app_icon_original_background,
-        enabledByDefault = true,
-    ),
-    ARCTIC_HAZE(
-        aliasName = "MainActivityArcticHaze",
-        labelRes = Res.string.app_icon_arctic_haze,
-        previewRes = R.drawable.app_icon_arctic_haze_foreground,
-        previewBackgroundRes = R.drawable.app_icon_arctic_haze_background,
-    ),
-    LAVENDER_LEAP(
-        aliasName = "MainActivityLavenderLeap",
-        labelRes = Res.string.app_icon_lavender_leap,
-        previewRes = R.drawable.app_icon_lavender_leap_foreground,
-        previewBackgroundRes = R.drawable.app_icon_lavender_leap_background,
-    ),
-    METROMALLOW(
-        aliasName = "MainActivityMetromallow",
-        labelRes = Res.string.app_icon_metromallow,
-        previewRes = R.drawable.app_icon_metromallow_foreground,
-        previewBackgroundRes = R.drawable.app_icon_metromallow_background,
-    ),
-    PRIDE_SPECIAL(
-        aliasName = "MainActivityPrideSpecial",
-        labelRes = Res.string.app_icon_pride_special,
-        previewRes = R.drawable.app_icon_pride_special_foreground,
-        previewBackgroundRes = R.drawable.app_icon_pride_special_background,
-    ),
-    STATIC(
-        aliasName = "MainActivityKayeStatic",
-        labelRes = Res.string.app_icon_static,
-        previewRes = R.drawable.app_icon_static_foreground,
-        previewBackgroundRes = R.drawable.app_icon_static_background,
-    ),
-    ZENITH_BLACK(
-        aliasName = "MainActivityZenithBlack",
-        labelRes = Res.string.app_icon_zenith_black,
-        previewRes = R.drawable.app_icon_zenith_black_full,
-    ),
-    ZENITH_WHITE(
-        aliasName = "MainActivityZenithWhite",
-        labelRes = Res.string.app_icon_zenith_white,
-        previewRes = R.drawable.app_icon_zenith_white_full,
-    ),
-    GRADIENT(
-        aliasName = "MainActivityGradient",
-        labelRes = Res.string.app_icon_gradient,
-        previewRes = R.drawable.app_icon_gradient_full,
-    ),
-    ;
+/** Aliases older versions enabled. The build keeps them so an update never removes the only launcher icon. */
+private val RETIRED_ALIAS_NAMES = listOf("MainActivityDefault", "MainActivityDynamic", "MainActivityDynamicBg")
 
-    companion object {
-        fun fromPreference(value: String): AppIcon = entries.firstOrNull { it.name == value } ?: ORIGINAL
-    }
-}
+/** The manifest alias that shows this icon. Renaming one drops the launcher entry of everyone who selected it. */
+private val AppIcon.aliasName: String
+    get() =
+        "MainActivity" +
+            when (this) {
+                AppIcon.STATIC -> "KayeStatic"
+                else -> name.split('_').joinToString("") { it.lowercase().replaceFirstChar(Char::uppercaseChar) }
+            }
 
 object IconUtils {
     @Synchronized
@@ -102,38 +37,45 @@ object IconUtils {
         icon: AppIcon,
     ) {
         val pm = context.packageManager
-        val selectedComponent = icon.componentName(context)
-
-        if (!pm.isEnabled(selectedComponent, icon.enabledByDefault)) {
-            pm.setComponentEnabledSetting(
-                selectedComponent,
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP,
-            )
-        }
-
-        AppIcon.entries.filterNot { it == icon }.forEach { other ->
-            val component = other.componentName(context)
-            if (pm.isEnabled(component, other.enabledByDefault)) {
-                pm.setComponentEnabledSetting(
-                    component,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP,
-                )
+        val changes =
+            buildList {
+                // Enabling comes first, so the launcher never loses its last entry before Android 13.
+                if (!pm.isEnabled(icon.componentName(context), enabledByDefault = icon == AppIcon.ORIGINAL)) {
+                    add(icon.componentName(context) to PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+                }
+                val others =
+                    (AppIcon.entries - icon).associate { it.componentName(context) to (it == AppIcon.ORIGINAL) } +
+                        RETIRED_ALIAS_NAMES.associate { ComponentName(context, "$MANIFEST_PACKAGE.$it") to false }
+                others.forEach { (component, enabledByDefault) ->
+                    if (pm.isEnabled(component, enabledByDefault)) {
+                        add(component to PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                    }
+                }
             }
-        }
-
-        LEGACY_ALIAS_NAMES.forEach { aliasName ->
-            val component = ComponentName(context, "$MANIFEST_PACKAGE.$aliasName")
-            if (pm.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
-                pm.setComponentEnabledSetting(
-                    component,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP,
-                )
+        if (changes.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // One atomic change, so the launcher never sees two icons.
+            pm.setComponentEnabledSettings(
+                changes.map { (component, state) ->
+                    PackageManager.ComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+                },
+            )
+        } else {
+            changes.forEach { (component, state) ->
+                pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
             }
         }
     }
+
+    /** The icon the launcher shows for [icon], including while its alias is disabled. */
+    @DrawableRes
+    fun iconResource(
+        context: Context,
+        icon: AppIcon,
+    ): Int =
+        context.packageManager
+            .getActivityInfo(icon.componentName(context), PackageManager.MATCH_DISABLED_COMPONENTS)
+            .iconResource
 
     private fun AppIcon.componentName(context: Context) = ComponentName(context, "$MANIFEST_PACKAGE.$aliasName")
 

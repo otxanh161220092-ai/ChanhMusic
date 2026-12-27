@@ -13,6 +13,7 @@ import com.metrolist.shared.model.isOfficialVideoType
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.model.isVideoType
 import com.metrolist.shared.model.parseMusicVideoType
+import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.youtube.logging.YtLogger
@@ -53,6 +54,7 @@ sealed interface MusicVideoResult {
         val videoId: String,
         val positionMap: CounterpartPositionMap? = null,
         val source: CounterpartResolutionSource = CounterpartResolutionSource.HEURISTIC,
+        val targetSong: SongItem? = null,
     ) : MusicVideoResult
 
     data object NotFound : MusicVideoResult
@@ -86,6 +88,12 @@ class MusicVideoResolver(
     private val songLookup: suspend (String) -> SongItem? = { videoId ->
         GlobalYouTubeRepository.instance.getSongMetadata(videoId)
     },
+    private val onClearCounterpartCache: () -> Unit = {
+        GlobalYouTubeRepository.instance.clearCounterpartCache()
+    },
+    private val onEvictCounterpartCache: (String) -> Unit = { videoId ->
+        GlobalYouTubeRepository.instance.evictCounterpartCache(videoId)
+    },
     private val settings: Settings = Settings.shared,
     private val clock: Clock = Clock.System,
 ) {
@@ -97,17 +105,22 @@ class MusicVideoResolver(
 
     private val cache = mutableMapOf<String, CacheEntry>()
     private val authoritativeCache = mutableMapOf<String, Pair<Long, MusicVideoCounterpart>>()
+    private val resolvedSongs = LinkedHashMap<String, SongItem>()
 
     private data class TrackLookupKey(
         val videoId: String,
+        val musicVideoType: String?,
         val title: String,
         val artists: List<ArtistTiny>,
+        val canonicalTitle: String?,
+        val canonicalArtists: List<ArtistTiny>?,
         val duration: Long?,
         val endpointParams: String?,
         val session: List<String>,
+        val contentFilterVersion: Int,
     )
 
-    private val trackCache = mutableMapOf<TrackLookupKey, Pair<Long, MusicTrackResult.Found>>()
+    private val trackCache = mutableMapOf<TrackLookupKey, Pair<Long, MusicTrackResult>>()
     private val trackInFlight = mutableMapOf<TrackLookupKey, CompletableDeferred<MusicTrackResult>>()
     private var cacheGeneration = 0L
     private val inFlight = mutableMapOf<String, CompletableDeferred<MusicVideoResult>>()
@@ -168,7 +181,7 @@ class MusicVideoResolver(
         YtLogger.d(TAG, "resolveMusicVideo start")
         val cachedResult = cachedMusicVideoResult(song)
         if (cachedResult is MusicVideoResult.Found) return cachedResult
-        lookupAuthoritative(song, generation)?.let { counterpart ->
+        lookupAuthoritative(song, generation).getOrNull()?.let { counterpart ->
             val type = counterpart.targetMusicVideoType
             if (counterpart.targetVideoId != song.id && acceptsMusicVideoType(type)) {
                 val result =
@@ -176,6 +189,7 @@ class MusicVideoResolver(
                         videoId = counterpart.targetVideoId,
                         positionMap = counterpart.positionMap,
                         source = CounterpartResolutionSource.AUTHORITATIVE,
+                        targetSong = counterpart.targetSong,
                     )
                 cacheResult(song, result, generation)
                 return result
@@ -183,11 +197,12 @@ class MusicVideoResolver(
         }
         val albumId = song.album?.id ?: songLookup(song.id)?.album?.id
         if (albumId != null) {
-            lookupAlbumVideo(song, albumId)?.takeIf { it != song.id }?.let { mvId ->
+            lookupAlbumVideo(song, albumId)?.takeIf { it.id != song.id }?.let { match ->
                 val result =
                     MusicVideoResult.Found(
-                        videoId = mvId,
+                        videoId = match.id,
                         source = CounterpartResolutionSource.ALBUM_RELEASE,
+                        targetSong = match,
                     )
                 cacheResult(song, result, generation)
                 return result
@@ -203,7 +218,7 @@ class MusicVideoResolver(
     private suspend fun lookupAlbumVideo(
         song: SongItem,
         albumId: String,
-    ): String? {
+    ): SongItem? {
         val albumPage =
             try {
                 albumLookup(albumId)
@@ -246,7 +261,7 @@ class MusicVideoResolver(
 
         if (match != null && match.id != song.id) {
             YtLogger.d(TAG, "resolved official music video from album release")
-            return match.id
+            return match
         }
         return null
     }
@@ -254,12 +269,28 @@ class MusicVideoResolver(
     suspend fun resolveMusicTrack(video: SongItem): MusicTrackResult {
         if (!video.canSwitchToAudioTrack) return MusicTrackResult.NotFound
         while (true) {
-            val key = TrackLookupKey(video.id, video.title, video.artists, video.duration, video.endpointParams, trackSession())
+            val key =
+                TrackLookupKey(
+                    video.id,
+                    video.musicVideoType,
+                    video.title,
+                    video.artists,
+                    video.canonicalTitle,
+                    video.canonicalArtists,
+                    video.duration,
+                    video.endpointParams,
+                    trackSession(),
+                    BlockedContent.version.value,
+                )
             val request = CompletableDeferred<MusicTrackResult>()
             val (cached, pending, generation) =
                 cacheMutex.withLock {
                     val now = clock.nowMs()
-                    trackCache.entries.removeAll { now - it.value.first >= TRACK_CACHE_TTL_MS || it.key.session != key.session }
+                    trackCache.entries.removeAll { entry ->
+                        val ttlMs = entry.value.second.trackCacheTtlMs()
+                        ttlMs == null || now - entry.value.first >= ttlMs || entry.key.session != key.session ||
+                            entry.key.contentFilterVersion != key.contentFilterVersion
+                    }
                     val cached = trackCache[key]?.second
                     Triple(cached, if (cached != null) request else trackInFlight.getOrPut(key) { request }, cacheGeneration)
                 }
@@ -276,12 +307,21 @@ class MusicVideoResolver(
                 val result = cached ?: resolveMusicTrackUncoalesced(video, generation)
                 val current =
                     cacheMutex.withLock {
-                        val current = if (generation == cacheGeneration && key.session == trackSession()) result else MusicTrackResult.Error
-                        if (current is MusicTrackResult.Found) {
-                            if (cached == null) trackCache[key] = clock.nowMs() to current
+                        val current =
+                            if (generation == cacheGeneration && key.session == trackSession() &&
+                                key.contentFilterVersion == BlockedContent.version.value
+                            ) {
+                                result
+                            } else {
+                                MusicTrackResult.Error
+                            }
+                        if (cached == null && current.trackCacheTtlMs() != null) {
+                            trackCache[key] = clock.nowMs() to current
                             while (trackCache.size > CACHE_MAX_ENTRIES) {
                                 trackCache.minByOrNull { it.value.first }?.key?.let(trackCache::remove)
                             }
+                        }
+                        if (current is MusicTrackResult.Found) {
                             if (current.song.canSwitchToMusicVideo) {
                                 // The audio search need not return this video when searched in reverse.
                                 cache[buildCacheKey(current.song)] = CacheEntry(video.id, clock.nowMs(), current.positionMap?.reversed())
@@ -323,18 +363,22 @@ class MusicVideoResolver(
         video: SongItem,
         generation: Long,
     ): MusicTrackResult {
-        lookupAuthoritative(video, generation)?.let { counterpart ->
+        val authoritative = lookupAuthoritative(video, generation)
+        var lookupFailed = authoritative.isFailure
+        authoritative.getOrNull()?.let { counterpart ->
             val type = counterpart.targetMusicVideoType
             if (counterpart.targetVideoId != video.id && acceptsMusicTrackType(type)) {
                 val song =
-                    try {
-                        songLookup(counterpart.targetVideoId)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        YtLogger.w(TAG, "counterpart track metadata failed type=${e::class.simpleName ?: "unknown"}")
-                        null
-                    }
+                    counterpart.targetSong?.takeIf { it.id == counterpart.targetVideoId }
+                        ?: try {
+                            songLookup(counterpart.targetVideoId)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            YtLogger.w(TAG, "counterpart track metadata failed type=${e::class.simpleName ?: "unknown"}")
+                            null
+                        }
+                if (song == null) lookupFailed = true
                 if (song != null && song.id == counterpart.targetVideoId && MusicVideoMatcher.hasSameAudioVariant(video, song)) {
                     return MusicTrackResult.Found(
                         song = song,
@@ -355,15 +399,23 @@ class MusicVideoResolver(
             }
         if (page.onlineSearchFailed) return MusicTrackResult.Error
         val match = MusicVideoMatcher.findBestTrackMatch(video, page.items)
-        return if (match != null && match.id != video.id) MusicTrackResult.Found(match) else MusicTrackResult.NotFound
+        return when {
+            match != null && match.id != video.id -> MusicTrackResult.Found(match)
+            lookupFailed -> MusicTrackResult.Error
+            else -> MusicTrackResult.NotFound
+        }
     }
 
     suspend fun evictMapping(song: SongItem) {
+        onEvictCounterpartCache(song.id)
         cacheMutex.withLock {
             cacheGeneration++
             cache.entries.removeAll { it.key == buildCacheKey(song) || it.value.videoId == song.id }
             authoritativeCache.remove(song.id)
-            trackCache.entries.removeAll { it.key.videoId == song.id || it.value.second.song.id == song.id }
+            resolvedSongs.remove(song.id)
+            trackCache.entries.removeAll {
+                it.key.videoId == song.id || (it.value.second as? MusicTrackResult.Found)?.song?.id == song.id
+            }
             trackInFlight.keys.filter { it.videoId == song.id }.forEach { key ->
                 trackInFlight.remove(key)?.complete(MusicTrackResult.Error)
             }
@@ -380,10 +432,12 @@ class MusicVideoResolver(
     }
 
     suspend fun clearCache() {
+        onClearCounterpartCache()
         cacheMutex.withLock {
             cacheGeneration++
             cache.clear()
             authoritativeCache.clear()
+            resolvedSongs.clear()
             trackCache.clear()
             trackInFlight.values.forEach { it.complete(MusicTrackResult.Error) }
             trackInFlight.clear()
@@ -407,7 +461,7 @@ class MusicVideoResolver(
         if (officialPage.onlineSearchFailed) return MusicVideoResult.Error
         val officialMatch = MusicVideoMatcher.findBestMatch(item, officialPage.items)
         if (officialMatch != null && isOfficialVideoType(officialMatch.musicVideoType)) {
-            return MusicVideoResult.Found(officialMatch.id)
+            return MusicVideoResult.Found(officialMatch.id, targetSong = officialMatch)
         }
 
         val widePage =
@@ -423,25 +477,25 @@ class MusicVideoResolver(
         val wideMatch = MusicVideoMatcher.findBestMatch(item, widePage.items)
 
         if (wideMatch != null && isOfficialVideoType(wideMatch.musicVideoType)) {
-            return MusicVideoResult.Found(wideMatch.id)
+            return MusicVideoResult.Found(wideMatch.id, targetSong = wideMatch)
         }
 
         val bestMatch =
             officialMatch?.takeIf { acceptsMusicVideoType(it.musicVideoType) }
                 ?: wideMatch?.takeIf { acceptsMusicVideoType(it.musicVideoType) }
 
-        return bestMatch?.let { MusicVideoResult.Found(it.id) } ?: MusicVideoResult.NotFound
+        return bestMatch?.let { MusicVideoResult.Found(it.id, targetSong = it) } ?: MusicVideoResult.NotFound
     }
 
     private suspend fun lookupAuthoritative(
         item: SongItem,
         generation: Long,
-    ): MusicVideoCounterpart? {
+    ): Result<MusicVideoCounterpart?> {
         cacheMutex
             .withLock {
                 evictExpiredAndOversizedLocked()
                 authoritativeCache[item.id]?.second
-            }?.let { return it }
+            }?.let { return Result.success(it) }
         val counterpart =
             try {
                 counterpartLookup(item)
@@ -449,7 +503,7 @@ class MusicVideoResolver(
                 throw e
             } catch (e: Exception) {
                 YtLogger.w(TAG, "authoritative counterpart lookup unavailable type=${e::class.simpleName ?: "unknown"}")
-                null
+                return Result.failure(e)
             }
         if (counterpart != null) {
             cacheMutex.withLock {
@@ -459,7 +513,7 @@ class MusicVideoResolver(
                 }
             }
         }
-        return counterpart
+        return Result.success(counterpart)
     }
 
     private suspend fun cacheResult(
@@ -477,17 +531,27 @@ class MusicVideoResolver(
                     cachedAtMs = clock.nowMs(),
                     positionMap = found?.positionMap,
                 )
+            found?.targetSong?.let { song ->
+                resolvedSongs.remove(song.id)
+                resolvedSongs[song.id] = song
+                while (resolvedSongs.size > CACHE_MAX_ENTRIES) {
+                    resolvedSongs.remove(resolvedSongs.keys.first())
+                }
+            }
             evictExpiredAndOversizedLocked()
         }
         saveCacheToDisk()
     }
 
     private suspend fun cachedMusicVideoResult(item: SongItem): MusicVideoResult? {
-        val cached =
-            cacheMutex.withLock { cache[buildCacheKey(item)]?.takeIf { !isExpired(it) } }
-                ?: return null
+        val (cached, cachedSong) =
+            cacheMutex.withLock {
+                val entry = cache[buildCacheKey(item)]?.takeIf { !isExpired(it) } ?: return null
+                entry to entry.videoId?.let(resolvedSongs::get)
+            }
         YtLogger.d(TAG, "media link lookup cache hit")
-        return cached.videoId?.let { MusicVideoResult.Found(it, cached.positionMap) } ?: MusicVideoResult.NotFound
+        return cached.videoId?.let { MusicVideoResult.Found(it, cached.positionMap, targetSong = cachedSong) }
+            ?: MusicVideoResult.NotFound
     }
 
     private fun isExpired(entry: CacheEntry): Boolean {
@@ -605,12 +669,21 @@ class MusicVideoResolver(
 
     private fun Clock.nowMs(): Long = now().toEpochMilliseconds()
 
+    // A missing counterpart is stable long enough to cache, a failed lookup is not.
+    private fun MusicTrackResult.trackCacheTtlMs(): Long? =
+        when (this) {
+            is MusicTrackResult.Found -> TRACK_CACHE_TTL_MS
+            MusicTrackResult.NotFound -> TRACK_NOT_FOUND_TTL_MS
+            MusicTrackResult.Error -> null
+        }
+
     companion object {
         private const val TAG = "MusicVideoResolver"
         private const val CACHE_FOUND_TTL_MS = 30L * 24 * 60 * 60 * 1000
         private const val CACHE_NEGATIVE_TTL_MS = 7L * 24 * 60 * 60 * 1000
         private const val CACHE_MAX_ENTRIES = 200
         private const val TRACK_CACHE_TTL_MS = 5L * 60 * 1000
+        private const val TRACK_NOT_FOUND_TTL_MS = 7L * 24 * 60 * 60 * 1000
         private const val CACHE_SCHEMA_KEY = "_schema"
         private const val CACHE_SCHEMA_VERSION = "3"
     }

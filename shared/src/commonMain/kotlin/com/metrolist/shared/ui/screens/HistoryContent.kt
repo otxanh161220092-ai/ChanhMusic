@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -49,10 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.generated.resources.Res
@@ -62,8 +64,6 @@ import com.metrolist.shared.generated.resources.artist
 import com.metrolist.shared.generated.resources.artists
 import com.metrolist.shared.generated.resources.back
 import com.metrolist.shared.generated.resources.cancel
-import com.metrolist.shared.generated.resources.collection_sort_newest
-import com.metrolist.shared.generated.resources.collection_sort_oldest
 import com.metrolist.shared.generated.resources.delete
 import com.metrolist.shared.generated.resources.delete_selected_count
 import com.metrolist.shared.generated.resources.edit
@@ -82,6 +82,7 @@ import com.metrolist.shared.generated.resources.history_no_search_results
 import com.metrolist.shared.generated.resources.history_refresh
 import com.metrolist.shared.generated.resources.history_remote_delete_unavailable
 import com.metrolist.shared.generated.resources.history_remove_item_message
+import com.metrolist.shared.generated.resources.history_sort_date_listened
 import com.metrolist.shared.generated.resources.history_sort_listening_time
 import com.metrolist.shared.generated.resources.last_week
 import com.metrolist.shared.generated.resources.menu
@@ -102,19 +103,25 @@ import com.metrolist.shared.model.SortDirection
 import com.metrolist.shared.model.groupHistory
 import com.metrolist.shared.model.historyEntryTimeText
 import com.metrolist.shared.model.toggleDisplayedHistorySelection
+import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.AlertDialog
+import com.metrolist.shared.ui.components.CollapsingTopAppBar
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.HistoryEntryGroupPosition
 import com.metrolist.shared.ui.components.HistoryEntryRow
 import com.metrolist.shared.ui.components.HistoryFilterBar
 import com.metrolist.shared.ui.components.HistoryFilterBarText
+import com.metrolist.shared.ui.components.LocalVisualWorkActive
 import com.metrolist.shared.ui.components.PopupContent
 import com.metrolist.shared.ui.components.PopupVisibility
 import com.metrolist.shared.ui.components.RefreshIndicator
+import com.metrolist.shared.ui.components.isAiLabeled
 import com.metrolist.shared.ui.icons.MetrolistIcons
-import com.metrolist.shared.ui.menu.SongSelectionMenuSheet
+import com.metrolist.shared.ui.menu.MediaMenuSheet
 import com.metrolist.shared.ui.menu.historySelectionMenuModel
+import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
+import com.metrolist.shared.ui.navigation.widthBreakpoint
 import com.metrolist.shared.ui.selection.SelectionTopBar
 import com.metrolist.shared.ui.theme.MdSpacing
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -122,9 +129,10 @@ import com.metrolist.shared.ui.utils.DragScrollableColumn
 import com.metrolist.shared.ui.utils.desktopArrowScroll
 import com.metrolist.shared.utils.isPullToRefreshSupported
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -158,7 +166,6 @@ fun HistoryContent(
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    selectionBottomPadding: Dp = contentPadding.calculateBottomPadding(),
     canRefresh: Boolean = true,
     onSongMenu: ((HistoryEntryUi) -> Unit)? = null,
     showInlineEntryMenu: Boolean = true,
@@ -173,6 +180,7 @@ fun HistoryContent(
     var isSelectMode by remember { mutableStateOf(false) }
     var bulkDeletionRequested by remember { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(currentTimeMillis()) }
+    val visibility = LocalVisualWorkActive.current
     val displayedIds = remember(displayedEntries) { displayedEntries.mapTo(mutableSetOf()) { it.id } }
     val showFullScreenState = entries.isEmpty() && query.isEmpty()
 
@@ -187,10 +195,14 @@ fun HistoryContent(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000.milliseconds)
+    LaunchedEffect(visibility) {
+        visibility.collectLatest { shown ->
+            if (!shown) return@collectLatest
             nowMs = currentTimeMillis()
+            while (true) {
+                delay(30_000.milliseconds)
+                nowMs = currentTimeMillis()
+            }
         }
     }
 
@@ -201,11 +213,11 @@ fun HistoryContent(
             HistoryDateBucket.THIS_WEEK to stringResource(Res.string.this_week),
             HistoryDateBucket.LAST_WEEK to stringResource(Res.string.last_week),
         )
-    val timeZone = TimeZone.currentSystemDefault()
+    val timeZone = TimeZoneContext.System.currentTimeZone()
     val day = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(timeZone).date
     val grouped =
         remember(displayedEntries, sortMode, day, timeZone, bucketLabels, formatMonth, LocalLocale.current) {
-            if (sortMode == HistorySortMode.NEWEST || sortMode == HistorySortMode.OLDEST) {
+            if (sortMode == HistorySortMode.DATE_LISTENED) {
                 groupHistory(displayedEntries, nowMs, bucketLabels, formatMonth, timeZone)
             } else {
                 linkedMapOf("" to displayedEntries)
@@ -214,10 +226,19 @@ fun HistoryContent(
 
     NavigationBackHandler(enabled = isSelectMode) {
         isSelectMode = false
-        if (selectedIds.isNotEmpty()) onSelectAll(emptySet())
+        // A Select All request can still be pending while the displayed count is zero.
+        onSelectAll(emptySet())
     }
 
-    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+    val largeTopBar = !isSelectMode && onNavigateBack != null
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Column(
+        modifier
+            .fillMaxSize()
+            // Without a composed bar the behavior has no height limit and would swallow upward scrolls.
+            .then(if (largeTopBar) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
+            .windowInsetsPadding(if (largeTopBar) WindowInsets(0) else WindowInsets.statusBars),
+    ) {
         if (isSelectMode) {
             SelectionTopBar(
                 count = selectedIds.size,
@@ -225,35 +246,35 @@ fun HistoryContent(
                 onClose = {
                     isSelectMode = false
                     showSelectionMenu = false
-                    if (selectedIds.isNotEmpty()) onSelectAll(emptySet())
+                    onSelectAll(emptySet())
                 },
                 onSelectAll = { onSelectAll(toggleDisplayedHistorySelection(selectedIds, displayedIds)) },
                 onMore = { showSelectionMenu = true },
                 moreEnabled = true,
             )
         } else if (onNavigateBack != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier.tvFocusHighlight(CircleShape),
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        MetrolistIcons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(Res.string.back),
-                    )
-                }
-                Text(
-                    stringResource(Res.string.history),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                headerActions()
-            }
+            CollapsingTopAppBar(
+                title = stringResource(Res.string.history),
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.tvFocusHighlight(CircleShape),
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            MetrolistIcons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(Res.string.back),
+                        )
+                    }
+                },
+                actions = { headerActions() },
+                colors =
+                    TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+                scrollBehavior = scrollBehavior,
+            )
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { headerActions() }
         }
@@ -288,7 +309,7 @@ fun HistoryContent(
 
                 else -> {
                     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        val isWide = maxWidth >= 600.dp
+                        val isWide = maxWidth.widthBreakpoint >= AdaptiveWidthBreakpoint.MEDIUM
                         val listState = rememberLazyListState()
                         val listModifier = if (isWide) Modifier.widthIn(max = 840.dp) else Modifier.fillMaxWidth()
                         DragScrollableColumn(
@@ -311,8 +332,7 @@ fun HistoryContent(
                                                 HistorySortMode.entries.associateWith {
                                                     stringResource(
                                                         when (it) {
-                                                            HistorySortMode.NEWEST -> Res.string.collection_sort_newest
-                                                            HistorySortMode.OLDEST -> Res.string.collection_sort_oldest
+                                                            HistorySortMode.DATE_LISTENED -> Res.string.history_sort_date_listened
                                                             HistorySortMode.TITLE -> Res.string.title
                                                             HistorySortMode.ARTIST -> Res.string.artist
                                                             HistorySortMode.PLAY_TIME -> Res.string.history_sort_listening_time
@@ -342,7 +362,7 @@ fun HistoryContent(
                             }
                             grouped.forEach { (header, sectionEntries) ->
                                 if (header.isNotEmpty()) {
-                                    item(key = "header_$header") {
+                                    item(key = "header_$header", contentType = "header") {
                                         Text(
                                             header,
                                             style = MaterialTheme.typography.labelLarge,
@@ -352,7 +372,11 @@ fun HistoryContent(
                                         )
                                     }
                                 }
-                                itemsIndexed(sectionEntries, key = { _, entry -> entry.id }) { index, entry ->
+                                itemsIndexed(
+                                    sectionEntries,
+                                    key = { _, entry -> entry.id },
+                                    contentType = { _, _ -> "history_entry" },
+                                ) { index, entry ->
                                     val groupPosition =
                                         when {
                                             sectionEntries.size == 1 -> HistoryEntryGroupPosition.SINGLE
@@ -388,11 +412,12 @@ fun HistoryContent(
                                         showInlineMenu = showInlineEntryMenu,
                                         editText = stringResource(Res.string.edit),
                                         deleteText = stringResource(Res.string.delete),
+                                        isAiLabeled = isAiLabeled(entry.songId),
                                     )
                                 }
                             }
                             if (onLoadMore != null) {
-                                item(key = "history_load_more") {
+                                item(key = "history_load_more", contentType = "load_more") {
                                     LaunchedEffect(displayedEntries.size) { onLoadMore() }
                                     Box(Modifier.fillMaxWidth().padding(MdSpacing.sm), contentAlignment = Alignment.Center) {
                                         ContainedLoadingIndicator()
@@ -405,7 +430,7 @@ fun HistoryContent(
             }
         }
 
-        if (isPullToRefreshSupported && canRefresh) {
+        if (isPullToRefreshSupported && canRefresh && !LocalIsTv.current) {
             var userRefreshing by remember { mutableStateOf(false) }
             val isLoadingNow by rememberUpdatedState(isLoading)
             LaunchedEffect(userRefreshing) {
@@ -441,7 +466,7 @@ fun HistoryContent(
 
         if (showSelectionMenu && isSelectMode) {
             val deleteLabel = stringResource(Res.string.delete_selected_count, selectedIds.size)
-            SongSelectionMenuSheet(
+            MediaMenuSheet(
                 model =
                     historySelectionMenuModel(
                         count = selectedIds.size,
@@ -544,9 +569,9 @@ fun EditHistoryDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, String?) -> Unit,
 ) {
-    var title by remember { mutableStateOf(entry.title) }
-    var artists by remember { mutableStateOf(entry.artists) }
-    var album by remember { mutableStateOf(entry.album.orEmpty()) }
+    val title = remember { TextFieldState(entry.title) }
+    val artists = remember { TextFieldState(entry.artists) }
+    val album = remember { TextFieldState(entry.album.orEmpty()) }
     var showValidationErrors by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -554,22 +579,26 @@ fun EditHistoryDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(MdSpacing.xs)) {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
+                    state = title,
                     label = { Text(stringResource(Res.string.title)) },
-                    isError = showValidationErrors && title.isBlank(),
-                    supportingText = if (showValidationErrors && title.isBlank()) ({ Text(stringResource(Res.string.required)) }) else null,
+                    isError = showValidationErrors && title.text.isBlank(),
+                    supportingText =
+                        if (showValidationErrors &&
+                            title.text.isBlank()
+                        ) {
+                            ({ Text(stringResource(Res.string.required)) })
+                        } else {
+                            null
+                        },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = artists,
-                    onValueChange = { artists = it },
+                    state = artists,
                     label = { Text(stringResource(Res.string.artists)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = album,
-                    onValueChange = { album = it },
+                    state = album,
                     label = { Text(stringResource(Res.string.album)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -578,10 +607,17 @@ fun EditHistoryDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isBlank()) {
+                    if (title.text.isBlank()) {
                         showValidationErrors = true
                     } else {
-                        onSave(title.trim(), artists.trim(), album.trim().takeIf(String::isNotBlank))
+                        onSave(
+                            title.text.toString().trim(),
+                            artists.text.toString().trim(),
+                            album.text
+                                .toString()
+                                .trim()
+                                .takeIf(String::isNotBlank),
+                        )
                     }
                 },
                 shapes = ButtonDefaults.shapes(),

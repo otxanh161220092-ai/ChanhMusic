@@ -16,6 +16,59 @@ internal const val MAX_ARTWORK_SIZE_PX = 2400
 private val GoogleArtworkSizeSuffix = Regex("=(?:s(\\d+)|w(\\d+)(?:-[^-?#=]+)*-h\\d+)([^?#]*)")
 private val YouTubeVideoArtworkPath =
     Regex("(/vi(?:_webp)?/[^/?#]+/)(mqdefault|hqdefault|sddefault|hq720|maxresdefault)(\\.(?:jpg|webp))(?=[?#]|$)")
+private val ArtworkRefreshFragment = Regex("#metrolist-refresh=\\d+")
+
+private fun artworkHost(url: String): String =
+    url
+        .substringAfter("://", missingDelimiterValue = "")
+        .substringBefore('/')
+        .substringBefore(':')
+        .lowercase()
+
+private fun isYouTubeArtworkHost(host: String): Boolean = host.endsWith(".ytimg.com")
+
+private fun isGoogleArtworkHost(host: String): Boolean = host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com")
+
+/**
+ * Normalizes a song artwork URL to the identity used for bytes retained on the device.
+ * Cache revisions, query strings, display sizes and YouTube renditions are ignored so the
+ * same cover stays reachable when metadata is refetched with a different URL variant.
+ * Display and Coil cache keys are deliberately left unchanged.
+ */
+fun retainedArtworkUrl(url: String): String {
+    val host = artworkHost(url)
+    if (isYouTubeArtworkHost(host)) {
+        val source = url.substringBefore('#').substringBefore('?')
+        val path = YouTubeVideoArtworkPath.find(source) ?: return ArtworkRefreshFragment.replace(url, "")
+        val videoId = path.groupValues[1].trim('/').substringAfter('/')
+        return "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
+    }
+    if (isGoogleArtworkHost(host)) {
+        return url.substringBefore('#').substringBefore('?').replace(GoogleArtworkSizeSuffix, "")
+    }
+    return ArtworkRefreshFragment.replace(url, "")
+}
+
+/** Legacy keys are kept so covers retained before the stable identity shipped remain readable. */
+fun retainedArtworkUrlCandidates(url: String): List<String> {
+    // Revision fragments are volatile: derive the old canonical/persistent keys from the URL
+    // before its fragment so a cover saved under a pre-stability key stays reachable.
+    val revisionFree = url.substringBefore('#')
+    // Pre-stability covers were keyed by canonicalArtworkUrl, whose bucket depends on the size
+    // requested at save time. Include both historical buckets so a cover saved from a large
+    // variant stays reachable when the current metadata requests a smaller one, and vice versa.
+    val historicalBuckets =
+        listOf(CANONICAL_ARTWORK_SIZE_PX, MAX_ARTWORK_SIZE_PX).flatMap { size ->
+            listOf(sizedArtworkUrl(url, size), sizedArtworkUrl(revisionFree, size))
+        }
+    return listOf(
+        retainedArtworkUrl(url),
+        canonicalArtworkUrl(url),
+        persistentArtworkUrl(url),
+        canonicalArtworkUrl(revisionFree),
+        persistentArtworkUrl(revisionFree),
+    ).plus(historicalBuckets).distinct()
+}
 
 internal class ArtworkUrlCache(
     private val capacity: Int = 512,
@@ -51,13 +104,8 @@ fun canonicalArtworkUrl(url: String): String = canonicalUrls.get(url, null) { ca
 
 fun artworkColorSourceUrl(url: String): String {
     val source = sizedArtworkUrl(url, 256)
-    val host =
-        source
-            .substringAfter("://", "")
-            .substringBefore('/')
-            .substringBefore(':')
-            .lowercase()
-    if (host != "i.ytimg.com" && !host.endsWith(".ytimg.com")) return source
+    val host = artworkHost(source)
+    if (!isYouTubeArtworkHost(host)) return source
     val videoPath = YouTubeVideoArtworkPath.find(source.substringBefore('#').substringBefore('?')) ?: return source
     return source.replaceRange(videoPath.range, "${videoPath.groupValues[1]}mqdefault${videoPath.groupValues[3]}")
 }
@@ -147,18 +195,13 @@ private fun sizedArtworkUrlUncached(
     requestedSizePx: Int?,
     promoteVideoArtwork: Boolean = true,
 ): String {
-    val host =
-        url
-            .substringAfter("://", missingDelimiterValue = "")
-            .substringBefore('/')
-            .substringBefore(':')
-            .lowercase()
-    val isGoogleArtworkHost = host.endsWith(".googleusercontent.com") || host.endsWith(".ggpht.com")
-    val isYouTubeArtworkHost = host == "i.ytimg.com" || host.endsWith(".ytimg.com")
-    if (!isGoogleArtworkHost && !isYouTubeArtworkHost) return url
+    val host = artworkHost(url)
+    val isGoogleArtwork = isGoogleArtworkHost(host)
+    val isYouTubeArtwork = isYouTubeArtworkHost(host)
+    if (!isGoogleArtwork && !isYouTubeArtwork) return url
 
     val sourcePath = url.substringBefore('#').substringBefore('?')
-    val videoPath = YouTubeVideoArtworkPath.find(sourcePath).takeIf { isYouTubeArtworkHost }
+    val videoPath = YouTubeVideoArtworkPath.find(sourcePath).takeIf { isYouTubeArtwork }
     if (videoPath != null) {
         val fragment = url.substringAfter('#', missingDelimiterValue = "")
         val source = sourcePath + fragment.takeIf { it.isNotEmpty() }?.let { "#$it" }.orEmpty()
@@ -179,19 +222,14 @@ private fun sizedArtworkUrlUncached(
         }
     }
 
-    if (!isGoogleArtworkHost) return url
+    if (!isGoogleArtwork) return url
     val suffixIndex = url.indexOfAny(charArrayOf('?', '#')).takeIf { it >= 0 } ?: url.length
     return url.substring(0, suffixIndex) + "=s$sizePx" + url.substring(suffixIndex)
 }
 
 internal fun videoArtworkFallbackUrl(url: String): String? {
-    val host =
-        url
-            .substringAfter("://", missingDelimiterValue = "")
-            .substringBefore('/')
-            .substringBefore(':')
-            .lowercase()
-    if (host != "i.ytimg.com" && !host.endsWith(".ytimg.com")) return null
+    val host = artworkHost(url)
+    if (!isYouTubeArtworkHost(host)) return null
     val path = YouTubeVideoArtworkPath.find(url.substringBefore('#').substringBefore('?')) ?: return null
     if (path.groupValues[2] != "maxresdefault") return null
     // hqdefault and sddefault bake letterboxing into the image; mqdefault keeps the bar-free frame.

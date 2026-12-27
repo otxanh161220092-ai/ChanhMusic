@@ -53,7 +53,13 @@ internal data class PlaybackStateWrite(
     val snapshot: MusicQueueSnapshot,
     val positionMs: Long,
     val repeatMode: RepeatMode,
+    val finite: Boolean = false,
+    val explicitRadioQueue: Boolean = false,
+    val recommendationsLocked: Boolean = false,
+    val title: String? = null,
+    val wasPlaying: Boolean = false,
     val force: Boolean = false,
+    val mixingOrigin: String? = null,
 )
 
 internal class PlaybackStateWriteQueue(
@@ -152,7 +158,13 @@ internal class PlaybackStatePersistence(
         snapshot: MusicQueueSnapshot,
         positionMs: Long,
         repeatMode: RepeatMode,
+        finite: Boolean = false,
+        explicitRadioQueue: Boolean = false,
+        recommendationsLocked: Boolean = false,
+        title: String? = null,
+        wasPlaying: Boolean = false,
         force: Boolean = false,
+        mixingOrigin: String? = null,
     ) {
         if (!store.persistentQueue) {
             clear()
@@ -162,13 +174,33 @@ internal class PlaybackStatePersistence(
             clear()
             return
         }
+        val orderedOrigin = mixingOrigin?.takeUnless { snapshot.isShuffled || explicitRadioQueue }
         var state = lastState
-        if (state == null || !state.queue.hasSameStructure(snapshot)) {
-            state = PersistedPlaybackState(snapshot, positionMs, repeatMode, UUID.randomUUID().toString())
+        if (state == null ||
+            !state.queue.hasSameStructure(snapshot) ||
+            state.finite != finite ||
+            state.explicitRadioQueue != explicitRadioQueue ||
+            state.recommendationsLocked != recommendationsLocked ||
+            state.mixingOrigin != orderedOrigin ||
+            state.title != title
+        ) {
+            state =
+                PersistedPlaybackState(
+                    snapshot,
+                    positionMs,
+                    repeatMode,
+                    UUID.randomUUID().toString(),
+                    finite,
+                    explicitRadioQueue,
+                    recommendationsLocked,
+                    title,
+                    wasPlaying,
+                    orderedOrigin,
+                )
             store.persistentPlaybackState = json.encodeToString(PersistedPlaybackState.serializer(), state)
             lastState = state
         }
-        val checkpoint = PlaybackPositionCheckpoint(checkNotNull(state.revision), positionMs, snapshot.currentIndex, repeatMode)
+        val checkpoint = PlaybackPositionCheckpoint(checkNotNull(state.revision), positionMs, snapshot.currentIndex, repeatMode, wasPlaying)
         if (force || checkpoint != lastPosition) {
             store.persistentPlaybackPosition = json.encodeToString(PlaybackPositionCheckpoint.serializer(), checkpoint)
             lastPosition = checkpoint
@@ -205,6 +237,13 @@ internal class PlaybackStatePersistence(
             }
         return state.copy(
             positionMs = checkpoint?.positionMs ?: state.positionMs,
+            wasPlaying = checkpoint?.wasPlaying ?: state.wasPlaying,
+            mixingOrigin =
+                state.mixingOrigin?.takeIf {
+                    it.isNotBlank() && !state.explicitRadioQueue && !state.queue.isShuffled &&
+                        state.queue.displayedItems.indices
+                            .all { index -> state.queue.originalIndices.getOrNull(index) == index }
+                },
             queue =
                 state.queue
                     .copy(
@@ -228,4 +267,5 @@ private data class PlaybackPositionCheckpoint(
     val positionMs: Long,
     val currentIndex: Int? = null,
     val repeatMode: RepeatMode? = null,
+    val wasPlaying: Boolean = false,
 )

@@ -4,18 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.app_icon_arctic_haze
-import com.metrolist.shared.generated.resources.app_icon_gradient
-import com.metrolist.shared.generated.resources.app_icon_lavender_leap
-import com.metrolist.shared.generated.resources.app_icon_metromallow
-import com.metrolist.shared.generated.resources.app_icon_original
-import com.metrolist.shared.generated.resources.app_icon_pride_special
-import com.metrolist.shared.generated.resources.app_icon_static
-import com.metrolist.shared.generated.resources.app_icon_zenith_black
-import com.metrolist.shared.generated.resources.app_icon_zenith_white
 import com.metrolist.shared.settings.Settings
-import org.jetbrains.compose.resources.StringResource
+import com.metrolist.shared.utils.isArabRegion
+import com.metrolist.shared.utils.systemCountryCode
 import org.jetbrains.compose.resources.stringResource
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -25,30 +16,25 @@ import platform.UIKit.alternateIconName
 import platform.UIKit.setAlternateIconName
 import platform.UIKit.supportsAlternateIcons
 
-private enum class IosAppIcon(
-    val label: StringResource,
-) {
-    ORIGINAL(Res.string.app_icon_original),
-    ARCTIC_HAZE(Res.string.app_icon_arctic_haze),
-    LAVENDER_LEAP(Res.string.app_icon_lavender_leap),
-    METROMALLOW(Res.string.app_icon_metromallow),
-    PRIDE_SPECIAL(Res.string.app_icon_pride_special),
-    STATIC(Res.string.app_icon_static),
-    ZENITH_BLACK(Res.string.app_icon_zenith_black),
-    ZENITH_WHITE(Res.string.app_icon_zenith_white),
-    GRADIENT(Res.string.app_icon_gradient),
-    ;
-
-    val assetName: String? get() = name.takeUnless { this == ORIGINAL }
-}
+/** The original icon is the primary asset, which UIKit selects with a null name. */
+private val AppIcon.assetName: String? get() = name.takeUnless { this == AppIcon.ORIGINAL }
 
 private object IosAppIconSelection {
     private var changing = false
 
+    /** The latest change requested while another one was running. */
+    private var pending: (() -> Unit)? = null
+
     fun sync() {
-        val actualName = UIApplication.sharedApplication.alternateIconName
-        IosAppIcon.entries.firstOrNull { it.assetName == actualName }?.let {
-            Settings.shared.appIcon = it.name
+        if (changing) return
+        // iOS can report no alternate icon while one is showing, so null does not replace the saved selection.
+        val actualName = UIApplication.sharedApplication.alternateIconName ?: return
+        val actualIcon = AppIcon.entries.firstOrNull { it.assetName == actualName } ?: return
+        if (actualIcon == AppIcon.CHRISTMAS && !Settings.shared.hasSavedAppIcon) {
+            // The 2026-12-25 nightly applied Christmas by itself, without saving it as a choice.
+            apply(AppIcon.ORIGINAL) {}
+        } else {
+            Settings.shared.appIcon = actualIcon.name
         }
     }
 
@@ -56,11 +42,25 @@ private object IosAppIconSelection {
         name: String,
         onError: () -> Unit,
     ) {
-        val icon = IosAppIcon.entries.firstOrNull { it.name == name } ?: return
+        val icon = AppIcon.entries.firstOrNull { it.name == name } ?: return
+        apply(icon) { succeeded ->
+            if (succeeded) {
+                Settings.shared.appIcon = icon.name
+            } else {
+                sync()
+                onError()
+            }
+        }
+    }
+
+    private fun apply(
+        icon: AppIcon,
+        onComplete: (succeeded: Boolean) -> Unit,
+    ) {
         val application = UIApplication.sharedApplication
-        if (changing || !application.supportsAlternateIcons) return
-        if (application.alternateIconName == icon.assetName) {
-            sync()
+        if (!application.supportsAlternateIcons) return
+        if (changing) {
+            pending = { apply(icon, onComplete) }
             return
         }
         changing = true
@@ -68,17 +68,18 @@ private object IosAppIconSelection {
             // UIKit may invoke completion away from the main thread.
             NSOperationQueue.mainQueue.addOperationWithBlock {
                 changing = false
-                sync()
-                if (error != null) onError()
+                onComplete(error == null)
+                val next = pending
+                pending = null
+                next?.invoke()
             }
         }
     }
 }
 
+/** Follows the icon iOS reports for as long as the app is open, whichever screen is showing. */
 @Composable
-actual fun rememberIosAppIconActions(onError: () -> Unit): IosAppIconActions {
-    val latestError = rememberUpdatedState(onError)
-    val supported = remember { UIApplication.sharedApplication.supportsAlternateIcons }
+internal fun IosAppIconSyncEffect() {
     DisposableEffect(Unit) {
         IosAppIconSelection.sync()
         val observer =
@@ -89,11 +90,16 @@ actual fun rememberIosAppIconActions(onError: () -> Unit): IosAppIconActions {
             ) { IosAppIconSelection.sync() }
         onDispose { NSNotificationCenter.defaultCenter.removeObserver(observer) }
     }
-    val choices =
-        if (supported) {
-            IosAppIcon.entries.map { SettingsChoice(it.name, stringResource(it.label)) }
-        } else {
-            emptyList()
-        }
-    return IosAppIconActions(choices) { IosAppIconSelection.select(it) { latestError.value() } }
+}
+
+@Composable
+actual fun rememberIosAppIconActions(onError: () -> Unit): IosAppIconActions {
+    val latestError = rememberUpdatedState(onError)
+    val supported = remember { UIApplication.sharedApplication.supportsAlternateIcons }
+    val selected = AppIcon.fromPreference(Settings.shared.appIcon)
+    val available =
+        if (supported) AppIcon.available(isArabRegion(systemCountryCode()), selected) else emptyList()
+    val choices = available.map { SettingsChoice(it.name, stringResource(it.label)) }
+    val selectedIconLabel = selected.takeIf { !supported || it in available }?.let { stringResource(it.label) }
+    return IosAppIconActions(choices, selectedIconLabel) { IosAppIconSelection.select(it) { latestError.value() } }
 }

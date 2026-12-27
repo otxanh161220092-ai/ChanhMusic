@@ -48,6 +48,7 @@ class DistributionTest(unittest.TestCase):
         self.assertIn('Silent: --silent\n', installer)
         self.assertIn('Custom: --launch=false', installer)
         self.assertIn('metrolist-installer-windows-x64-14.0.0.exe', installer)
+        self.assertIn('metrolist-installer-windows-arm64-14.0.0.exe', installer)
         self.assertNotIn('Metrolist-Desktop-windows.zip', installer)
         data = json.loads((self.output / 'nix/packaging/release.json').read_text())
         self.assertEqual(set(data['linux']), {'x86_64-linux', 'aarch64-linux'})
@@ -63,6 +64,13 @@ class DistributionTest(unittest.TestCase):
         if shutil.which('ruby'):
             subprocess.run(['ruby', '-c', str(self.output / 'homebrew/Casks/metrolist.rb')], check=True, capture_output=True)
 
+    def test_generated_nix_flake_keeps_the_matching_input_lock(self):
+        self.generate()
+        source = Path(__file__).resolve().parents[1]
+        generated = self.output / 'nix'
+        for name in ('flake.nix', 'flake.lock'):
+            self.assertEqual((source / name).read_bytes(), (generated / name).read_bytes())
+
     def test_rejects_unpublished_wrong_repository_and_nonstable_releases(self):
         for key, value in [('tagName', 'v14.0.0-rc7'), ('tagName', '../14.0.0'),
                            ('isDraft', True), ('isPrerelease', True),
@@ -72,6 +80,18 @@ class DistributionTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.generate()
                 self.assertFalse(self.output.exists())
+
+    def test_releases_without_the_arm64_installer_omit_its_winget_entry(self):
+        name = release_assets(self.version)['WINDOWS_ARM64']
+        (self.assets / name).unlink()
+        sums = self.assets / 'SHA256SUMS'
+        sums.write_text(''.join(line + '\n' for line in sums.read_text().splitlines() if not line.endswith(name)))
+        self.release['assets'] = [asset for asset in self.release['assets'] if asset['name'] != name]
+        self.generate()
+        installer = next((self.output / 'winget').rglob('*.installer.yaml')).read_text()
+        self.assertIn('metrolist-installer-windows-x64-14.0.0.exe', installer)
+        self.assertNotIn('arm64', installer)
+        self.assertTrue(installer.rstrip().endswith('ManifestVersion: 1.28.0'))
 
     def test_rejects_checksum_mismatch_missing_asset_and_duplicate_sum(self):
         name = next(iter(release_assets(self.version).values()))

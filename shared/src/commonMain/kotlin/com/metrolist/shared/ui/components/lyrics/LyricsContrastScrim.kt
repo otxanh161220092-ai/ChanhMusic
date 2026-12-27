@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
@@ -35,15 +34,16 @@ internal fun lyricsContrastScrimAlpha(
     backgrounds: List<Color>,
 ): Float {
     val textLuminance = textColor.luminance()
+    val scrimColor = if (textLuminance > 0.5f) Color.Black else Color.White
 
     fun readable(alpha: Float): Boolean =
         backgrounds.all { background ->
             val luminance =
-                Color.Black
+                scrimColor
                     .copy(alpha = alpha)
                     .compositeOver(background)
                     .luminance()
-            (textLuminance + 0.05f) / (luminance + 0.05f) >= 4.5f
+            (maxOf(textLuminance, luminance) + 0.05f) / (minOf(textLuminance, luminance) + 0.05f) >= 4.5f
         }
 
     if (readable(0f)) return 0f
@@ -88,6 +88,7 @@ fun LyricsContrastScrim(
     artworkSaturation: Float = 1f,
     isLiquid: Boolean = false,
     visible: Boolean = true,
+    foregroundColor: Color = Color.White,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -95,7 +96,7 @@ fun LyricsContrastScrim(
         enter = EnterTransition.None,
         exit = fadeOut(tween(500)),
     ) {
-        val textColor = resolveLyricsTextColor(Color.White)
+        val textColor = resolveLyricsTextColor(foregroundColor)
         val context = LocalPlatformContext.current
         val prepared = LocalPlayerTrackArtwork.current?.takeIf { it.url == artworkUrl }?.bitmap
         val bitmap =
@@ -111,12 +112,15 @@ fun LyricsContrastScrim(
         val (sourceUpperBound, hasTransparency) =
             remember(bitmap, artworkSaturation, isLiquid) {
                 val matrix = ColorMatrix().apply { setToSaturation(if (isLiquid) 2.5f else artworkSaturation) }
-                bitmap?.toPixelMap()?.let { pixels ->
+                bitmap?.let { image ->
                     var bound = Color.Black
                     var transparent = false
+                    // Read one sampled row at a time; a full pixel copy of large artwork can exhaust the heap.
+                    val row = IntArray(image.width)
                     repeat(64) { y ->
+                        image.readPixels(row, startY = y * image.height / 64, height = 1)
                         repeat(64) { x ->
-                            val pixel = pixels[x * pixels.width / 64, y * pixels.height / 64]
+                            val pixel = Color(row[x * image.width / 64])
                             bound = bound.upperBound(saturatedLyricsArtworkColor(pixel, matrix))
                             if (pixel.alpha < 1f) transparent = true
                         }
@@ -142,7 +146,11 @@ fun LyricsContrastScrim(
             } else {
                 backgroundColors
             }
-        val alpha = lyricsContrastScrimAlpha(textColor, backgrounds)
-        if (alpha > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = alpha)))
+        val lightText = textColor.luminance() > 0.5f
+        // Black bounds the darkest artwork behind dark lyrics, including failed image loads.
+        val contrastBackgrounds = if (lightText) backgrounds else listOf(Color.Black)
+        val alpha = lyricsContrastScrimAlpha(textColor, contrastBackgrounds)
+        val scrimColor = if (lightText) Color.Black else Color.White
+        if (alpha > 0f) Box(Modifier.fillMaxSize().background(scrimColor.copy(alpha = alpha)))
     }
 }

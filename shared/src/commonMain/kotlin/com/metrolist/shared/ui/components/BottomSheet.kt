@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -76,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.player.LocalPlayerArtworkHandoff
 import com.metrolist.shared.ui.player.PlayerArtworkHandoff
-import com.metrolist.shared.ui.theme.uiEnhanced
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -108,17 +106,81 @@ private class BottomSheetClipShape(
             } else {
                 collapsedHeaderHeightPx + (size.height - collapsedHeaderHeightPx) * p
             }
-        val rect = Rect(0f, 0f, size.width, visibleHeight.coerceIn(0f, size.height))
+        val visibleBottom = visibleHeight.coerceIn(0f, size.height)
         return if (cornerRadius > 0f) {
+            // Use a four-corner rounded rect to avoid expensive path clipping during drag.
             Outline.Rounded(
                 RoundRect(
-                    rect = rect,
-                    topLeft = CornerRadius(cornerRadius),
-                    topRight = CornerRadius(cornerRadius),
+                    rect = Rect(0f, 0f, size.width, visibleBottom + cornerRadius * 2f),
+                    cornerRadius = CornerRadius(cornerRadius),
                 ),
             )
         } else {
-            Outline.Rectangle(rect)
+            Outline.Rectangle(Rect(0f, 0f, size.width, visibleBottom))
+        }
+    }
+}
+
+/** Uses a four-corner rounded rect for efficient top-corner clipping. */
+internal class TopRoundedSurfaceShape(
+    private val radius: Dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val r = with(density) { radius.toPx() }
+        return Outline.Rounded(RoundRect(Rect(0f, 0f, size.width, size.height + r * 2f), CornerRadius(r)))
+    }
+}
+
+/**
+ * Keeps one clip shape per sheet progress value and remembers its last outline, so the layer clip and the
+ * container drawing share a single outline per frame instead of each building their own path.
+ */
+private class PlayerSheetOutlineCache {
+    private var bounds: Rect? = null
+    private var style: PlayerSheetContainerStyle? = null
+    private var progress = Float.NaN
+    private var shape: Shape? = null
+
+    fun shape(
+        bounds: Rect,
+        style: PlayerSheetContainerStyle,
+        progress: Float,
+    ): Shape {
+        val cached = shape
+        if (cached != null && this.bounds == bounds && this.style == style && this.progress == progress) return cached
+        this.bounds = bounds
+        this.style = style
+        this.progress = progress
+        return MemoizedOutlineShape(PlayerSheetClipShape(bounds, style, progress)).also { shape = it }
+    }
+}
+
+private class MemoizedOutlineShape(
+    private val delegate: Shape,
+) : Shape {
+    private var size = Size.Unspecified
+    private var layoutDirection: LayoutDirection? = null
+    private var density = Float.NaN
+    private var outline: Outline? = null
+
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val cached = outline
+        if (cached != null && this.size == size && this.layoutDirection == layoutDirection && this.density == density.density) {
+            return cached
+        }
+        return delegate.createOutline(size, layoutDirection, density).also {
+            outline = it
+            this.size = size
+            this.layoutDirection = layoutDirection
+            this.density = density.density
         }
     }
 }
@@ -133,7 +195,7 @@ fun BottomSheet(
     modifier: Modifier = Modifier,
     collapsedHeaderHeight: Dp = state.collapsedBound,
     background: @Composable (BoxScope.() -> Unit) = { },
-    prepareDismissal: (() -> (() -> Unit))? = null,
+    prepareDismissal: (() -> (() -> Unit)?)? = null,
     collapsedContentAlpha: (Float) -> Float = { progress -> 1f - (progress * 4).coerceAtMost(1f) },
     contentAlpha: (Float) -> Float = { progress -> ((progress - 0.15f) * 4).coerceIn(0f, 1f) },
     isCollapsedContentClickable: Boolean = true,
@@ -149,6 +211,7 @@ fun BottomSheet(
     val density = LocalDensity.current
     val container = remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerSheetContainerState() else null }
     val artworkHandoff = remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerArtworkHandoff() else null }
+    val outlineCache = remember { PlayerSheetOutlineCache() }
     val motionScheme = MaterialTheme.motionScheme
     val motion = remember(motionScheme) { PlayerSheetMotion(motionScheme) }
     val expandedColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f)
@@ -248,6 +311,46 @@ fun BottomSheet(
                 }.fillMaxSize(),
         content = background,
     )
+    val currentShape =
+        remember {
+            object : Shape {
+                var progress: Float = 0f
+                var cornerRadius: Float = 0f
+                var collapsedHeaderHeightPx: Float = 0f
+                private var cachedShape: BottomSheetClipShape? = null
+
+                fun configure(
+                    progress: Float,
+                    cornerRadius: Float,
+                    collapsedHeaderHeightPx: Float,
+                ): Shape {
+                    if (cachedShape == null ||
+                        this.progress != progress ||
+                        this.cornerRadius != cornerRadius ||
+                        this.collapsedHeaderHeightPx != collapsedHeaderHeightPx
+                    ) {
+                        this.progress = progress
+                        this.cornerRadius = cornerRadius
+                        this.collapsedHeaderHeightPx = collapsedHeaderHeightPx
+                        cachedShape = BottomSheetClipShape(progress, cornerRadius, collapsedHeaderHeightPx)
+                    }
+                    return cachedShape!!
+                }
+
+                override fun createOutline(
+                    size: Size,
+                    layoutDirection: LayoutDirection,
+                    density: Density,
+                ): Outline =
+                    (
+                        cachedShape ?: BottomSheetClipShape(
+                            progress,
+                            cornerRadius,
+                            collapsedHeaderHeightPx,
+                        )
+                    ).createOutline(size, layoutDirection, density)
+            }
+        }
     Box(
         modifier =
             modifier
@@ -260,23 +363,23 @@ fun BottomSheet(
                     translationY = y
                     val bounds = container?.bounds
                     val style = container?.style
+                    val clampedProgress = state.progress.coerceIn(0f, 1f)
                     shape =
                         if (bounds != null && style != null) {
-                            PlayerSheetClipShape(bounds, style, state.progress)
+                            outlineCache.shape(bounds, style, clampedProgress)
                         } else {
-                            BottomSheetClipShape(
+                            currentShape.configure(
                                 progress = state.progress,
                                 cornerRadius =
                                     if (state.isSettledExpanded) {
                                         0f
                                     } else {
-                                        16.dp.toPx() *
-                                            uiEnhanced(1f, 1f - state.progress.coerceIn(0f, 1f))
+                                        16.dp.toPx() * (1f - clampedProgress)
                                     },
                                 collapsedHeaderHeightPx = collapsedHeaderHeight.toPx(),
                             )
                         }
-                    shadowElevation = if (style != null) style.elevation.toPx() * (1f - state.progress.coerceIn(0f, 1f)) else 0f
+                    shadowElevation = if (style != null) style.elevation.toPx() * (1f - state.progress.coerceIn(0f, 0.5f) * 2f) else 0f
                     clip = true
                 }.onGloballyPositioned { container?.coordinates = it }
                 .drawWithContent {
@@ -285,24 +388,21 @@ fun BottomSheet(
                     val progress = state.progress.coerceIn(0f, 1f)
                     val outline =
                         if (bounds != null && style != null) {
-                            PlayerSheetClipShape(bounds, style, progress).createOutline(size, layoutDirection, this)
+                            outlineCache.shape(bounds, style, progress).createOutline(size, layoutDirection, this)
                         } else {
-                            BottomSheetClipShape(
-                                progress,
-                                if (state.isSettledExpanded) 0f else 16.dp.toPx() * uiEnhanced(1f, 1f - progress),
-                                collapsedHeaderHeight.toPx(),
-                            ).createOutline(size, layoutDirection, this)
+                            currentShape
+                                .configure(
+                                    progress = progress,
+                                    cornerRadius = if (state.isSettledExpanded) 0f else 16.dp.toPx() * (1f - progress),
+                                    collapsedHeaderHeightPx = collapsedHeaderHeight.toPx(),
+                                ).createOutline(size, layoutDirection, this)
                         }
                     if (morphCollapsedContainer) {
                         val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
                         drawOutline(outline, color)
                     }
-                    if (outline is Outline.Generic) {
-                        // Bound retained player content to the Expressive path during sheet motion.
-                        clipPath(outline.path) { this@drawWithContent.drawContent() }
-                    } else {
-                        drawContent()
-                    }
+                    // The graphicsLayer above already clips to this outline; clipping again doubles the path mask cost.
+                    drawContent()
                     if (style?.border != null && bounds != null && progress < 1f) {
                         drawOutline(outline, style.border.brush, alpha = 1f - progress, style = Stroke(style.border.width.toPx() * 2f))
                     }
@@ -329,9 +429,10 @@ fun BottomSheet(
                             onExit = { if (state.isExpanded) cancelFocusChange() }
                         }.focusGroup()
                         .graphicsLayer {
+                            val currentAlpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
                             compositingStrategy =
-                                if (state.progress > 0f && state.progress < 1f) CompositingStrategy.Offscreen else fadeStrategy
-                            alpha = expandedAlpha(state.progress).coerceIn(0f, 1f)
+                                if (currentAlpha > 0f && currentAlpha < 1f) CompositingStrategy.Offscreen else fadeStrategy
+                            alpha = currentAlpha
                             if (backProgress != null) {
                                 applySheetBackTransform(backProgress.value, (state.expandedBound - state.value).toPx().coerceAtLeast(0f))
                             }
@@ -575,6 +676,29 @@ class BottomSheetState(
             animatable.animateTo(target, spatialSpec)
             if (targetAnchor == DISMISSED_ANCHOR) completeDismissal()
         }
+    }
+
+    private var collapseSeekStart: Dp? = null
+
+    internal val isSeekingCollapse: Boolean
+        get() = collapseSeekStart != null
+
+    /** Holds the sheet [fraction] of the way from where the seek started to the collapsed bound, like a drag. */
+    internal fun seekCollapse(fraction: Float) {
+        val start =
+            collapseSeekStart ?: value.also {
+                collapseSeekStart = it
+                isDragging = true
+            }
+        coroutineScope.launch { animatable.snapTo(start + (collapsedBound - start) * fraction) }
+    }
+
+    /** Ends a [seekCollapse]; a cancelled seek settles back on the current anchor. */
+    internal fun endCollapseSeek(cancelled: Boolean) {
+        if (collapseSeekStart == null) return
+        collapseSeekStart = null
+        isDragging = false
+        if (cancelled) resumeAnimation()
     }
 
     fun snapTo(value: Dp) {

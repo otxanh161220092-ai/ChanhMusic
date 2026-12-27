@@ -1,7 +1,7 @@
 package com.metrolist.desktop.utils
 
+import com.metrolist.desktop.window.runOnDesktopUiThread
 import com.metrolist.shared.utils.XdgUtils
-import java.awt.EventQueue
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
@@ -78,7 +78,7 @@ internal class SingleInstanceLock(
             for (request in requests) {
                 val payload = Files.readString(request).trim()
                 Files.deleteIfExists(request)
-                runCatching { onRestoreRequest(payload) }
+                val _ = runCatching { onRestoreRequest(payload) }
             }
         }
     }
@@ -119,14 +119,14 @@ internal class SingleInstanceLock(
     @Synchronized
     fun release() {
         if (!released.compareAndSet(false, true)) return
-        runCatching { watchService?.close() }
+        val _ = runCatching { watchService?.close() }
         watcherThread?.interrupt()
         watcherThread = null
         watchService = null
         restoreRequestHandler = null
-        runCatching { fileLock?.release() }
+        val _ = runCatching { fileLock?.release() }
         fileLock = null
-        runCatching { channel?.close() }
+        val _ = runCatching { channel?.close() }
         channel = null
     }
 }
@@ -146,7 +146,7 @@ object DesktopSingleInstance {
         val payload = args.firstOrNull { it.isNotBlank() }
         val acquired =
             lock.acquire(payload) { receivedPayload ->
-                EventQueue.invokeLater {
+                runOnDesktopUiThread {
                     val handler = restoreHandler
                     if (handler != null) {
                         handler.invoke(receivedPayload)
@@ -167,7 +167,7 @@ object DesktopSingleInstance {
 
     fun setRestoreHandler(handler: (String?) -> Unit) {
         restoreHandler = handler
-        EventQueue.invokeLater {
+        runOnDesktopUiThread {
             while (true) {
                 val payload = pendingPayloads.poll() ?: break
                 handler(payload.takeIf { it.isNotEmpty() })

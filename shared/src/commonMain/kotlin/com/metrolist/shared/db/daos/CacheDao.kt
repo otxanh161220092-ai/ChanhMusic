@@ -13,11 +13,16 @@ import com.metrolist.shared.db.entities.AlbumEntity
 import com.metrolist.shared.db.entities.CachedAudioEntity
 import com.metrolist.shared.db.entities.FormatEntity
 import com.metrolist.shared.db.entities.LyricsEntity
+import com.metrolist.shared.db.entities.MixingTransitionEntity
 import com.metrolist.shared.db.entities.PlaylistEntity
 import com.metrolist.shared.db.entities.PlaylistSongMap
+import com.metrolist.shared.db.entities.SONG_ANALYSIS_KEY_SUFFIX
 import com.metrolist.shared.db.entities.SetVideoIdEntity
 import com.metrolist.shared.db.entities.SongAlbumMap
+import com.metrolist.shared.db.entities.SongAnalysisEntity
 import com.metrolist.shared.db.entities.SongEntity
+import com.metrolist.shared.db.entities.SongTempo
+import com.metrolist.shared.db.entities.TRANSITION_ANALYSIS_SUFFIX
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -80,6 +85,26 @@ interface CacheDao {
 
     @Query("SELECT offsetMs FROM lyrics WHERE id = :id")
     suspend fun lyricsOffset(id: String): Int?
+
+    @Query(
+        """DELETE FROM lyrics WHERE offsetMs = 0 AND isUserSelected = 0 AND isLegacyProtected = 0
+        AND userLyrics IS NULL AND userLyricsDraft IS NULL AND stashedUserLyrics IS NULL AND stashedUserLyricsDraft IS NULL""",
+    )
+    suspend fun deleteFetchedLyricsRows(): Int
+
+    // Rows with a per-song offset keep it as an offset-only row, which the next fetch fills again.
+    @Query(
+        """UPDATE lyrics SET lyrics = '', provider = 'Unknown', translatedLyrics = '', translationLanguage = '',
+        translationMode = '', translationSourceHash = '', translationConfigKey = '', translationNotNeeded = 0,
+        missLookupKey = NULL, missExpiresAt = NULL
+        WHERE offsetMs != 0 AND isUserSelected = 0 AND isLegacyProtected = 0
+        AND userLyrics IS NULL AND userLyricsDraft IS NULL AND stashedUserLyrics IS NULL AND stashedUserLyricsDraft IS NULL""",
+    )
+    suspend fun resetFetchedLyricsWithOffset(): Int
+
+    /** Drops lyrics fetched from providers so they are fetched again, keeping user lyrics, picks and offsets. */
+    @Transaction
+    suspend fun clearFetchedLyrics(): Int = deleteFetchedLyricsRows() + resetFetchedLyricsWithOffset()
 
     @Query("SELECT lyricsOffset FROM song WHERE id = :id")
     suspend fun legacyLyricsOffset(id: String): Int?
@@ -340,6 +365,44 @@ interface CacheDao {
     @Upsert
     suspend fun upsert(cachedAudio: CachedAudioEntity)
 
+    @Upsert
+    suspend fun upsert(analysis: SongAnalysisEntity)
+
+    @Query("SELECT songId, bpm, keyName FROM song_analysis WHERE songId IN (:songIds) AND detectorId LIKE '%$SONG_ANALYSIS_KEY_SUFFIX'")
+    fun songTempos(songIds: List<String>): Flow<List<SongTempo>>
+
+    @Query("SELECT * FROM song_analysis WHERE songId = :songId AND detectorId LIKE '%$SONG_ANALYSIS_KEY_SUFFIX'")
+    suspend fun songAnalysis(songId: String): SongAnalysisEntity?
+
+    @Query("SELECT * FROM song_analysis WHERE songId = :songId AND detectorId LIKE '%$SONG_ANALYSIS_KEY_SUFFIX'")
+    fun songAnalysisFlow(songId: String): Flow<SongAnalysisEntity?>
+
+    // Analyses from before the editor's waveform or the current key detector are redone once.
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM song_analysis WHERE songId = :songId AND waveform IS NOT NULL " +
+            "AND detectorId LIKE '%$SONG_ANALYSIS_KEY_SUFFIX' AND detectorId NOT LIKE '%$TRANSITION_ANALYSIS_SUFFIX')",
+    )
+    suspend fun hasSongAnalysis(songId: String): Boolean
+
+    @Query("SELECT * FROM mixing_transition WHERE playlistId = :playlistId AND fromSongId = :fromSongId AND toSongId = :toSongId")
+    suspend fun mixingTransition(
+        playlistId: String,
+        fromSongId: String,
+        toSongId: String,
+    ): MixingTransitionEntity?
+
+    @Query("SELECT * FROM mixing_transition WHERE playlistId = :playlistId")
+    fun mixingTransitions(playlistId: String): Flow<List<MixingTransitionEntity>>
+
+    @Upsert
+    suspend fun upsert(transition: MixingTransitionEntity)
+
+    @Delete
+    suspend fun delete(transition: MixingTransitionEntity)
+
+    @Query("DELETE FROM mixing_transition WHERE playlistId = :playlistId")
+    suspend fun deleteMixingTransitions(playlistId: String)
+
     @Query("UPDATE cached_audio SET lastAccessedAt = :timestamp WHERE songId = :songId")
     suspend fun updateCachedAudioLastAccessed(
         songId: String,
@@ -351,7 +414,4 @@ interface CacheDao {
 
     @Query("DELETE FROM format WHERE id = :id")
     suspend fun deleteFormat(id: String)
-
-    @Query("DELETE FROM cached_audio WHERE kind = :kind")
-    suspend fun clearCachedAudio(kind: String)
 }

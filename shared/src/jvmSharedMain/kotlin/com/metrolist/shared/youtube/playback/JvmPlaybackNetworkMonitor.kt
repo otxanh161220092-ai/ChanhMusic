@@ -18,10 +18,14 @@ import java.net.NetworkInterface
 import java.net.URI
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+private const val YOUTUBE_MUSIC_HOST = "music.youtube.com"
 
 class JvmPlaybackNetworkMonitor(
     private val scope: CoroutineScope,
-    private val pollIntervalMs: Long = 2_000L,
+    private val pollIntervalMs: Long = 5_000L,
     private val snapshot: (() -> PlaybackNetworkState)? = null,
     private val playbackUrl: () -> String? = { null },
     private val onNetworkChanged: () -> Unit = {},
@@ -49,10 +53,24 @@ class JvmPlaybackNetworkMonitor(
                     playbackActive,
                     foregroundActive,
                 ) { playing, foreground -> playing || foreground }.distinctUntilChanged().collectLatest { active ->
+                    var lastSignal: PlaybackNetworkSignal? = null
+                    var lastSnapshot: TimeMark? = null
                     while (isActive) {
                         val state =
                             try {
-                                (snapshot?.invoke() ?: snapshotNetworkState(playbackUrl())).also { failureLogged = false }
+                                val signal = if (snapshot == null) snapshotNetworkSignal(playbackUrl()) else null
+                                val snapshotIntervalMs = if (active) FULL_SNAPSHOT_INTERVAL_MS else IDLE_FULL_SNAPSHOT_INTERVAL_MS
+                                val snapshotExpired =
+                                    lastSnapshot?.elapsedNow()?.let { it >= snapshotIntervalMs.milliseconds } != false
+                                if (snapshot != null || signal != lastSignal || snapshotExpired) {
+                                    (snapshot?.invoke() ?: requireNotNull(signal).snapshot()).also {
+                                        lastSignal = signal
+                                        lastSnapshot = TimeSource.Monotonic.markNow()
+                                        failureLogged = false
+                                    }
+                                } else {
+                                    null
+                                }
                             } catch (error: Exception) {
                                 if (!failureLogged) {
                                     PlaybackEventLog.error(
@@ -72,7 +90,7 @@ class JvmPlaybackNetworkMonitor(
                             PlaybackNetworkStateStore.publish(state)
                             if (changed) onNetworkChanged()
                         }
-                        delay((if (active) pollIntervalMs else 60_000L).milliseconds)
+                        delay((if (active) pollIntervalMs else IDLE_POLL_INTERVAL_MS).milliseconds)
                     }
                 }
             }
@@ -82,9 +100,29 @@ class JvmPlaybackNetworkMonitor(
         job?.cancel()
         job = null
     }
+
+    private companion object {
+        const val FULL_SNAPSHOT_INTERVAL_MS = 120_000L
+        const val IDLE_FULL_SNAPSHOT_INTERVAL_MS = 300_000L
+        const val IDLE_POLL_INTERVAL_MS = 120_000L
+    }
 }
 
-private fun snapshotNetworkState(playbackUrl: String?): PlaybackNetworkState {
+private data class PlaybackNetworkSignal(
+    val hosts: List<String>,
+    val interfacesByAddress: Map<InetAddress, String>,
+    val proxyConfiguration: String,
+) {
+    fun snapshot(): PlaybackNetworkState =
+        playbackRouteState(
+            hosts,
+            interfacesByAddress,
+            proxyConfiguration,
+            fallbackHosts = if (proxyConfiguration.isEmpty()) listOf(YOUTUBE_MUSIC_HOST).filterNot(hosts::contains) else emptyList(),
+        )
+}
+
+private fun snapshotNetworkSignal(playbackUrl: String?): PlaybackNetworkSignal {
     val interfaces =
         NetworkInterface
             .getNetworkInterfaces()
@@ -99,10 +137,10 @@ private fun snapshotNetworkState(playbackUrl: String?): PlaybackNetworkState {
         }
     val hosts =
         proxies.map { it.first }.ifEmpty {
-            listOf(runCatching { playbackUrl?.let(::URI)?.host }.getOrNull() ?: "music.youtube.com")
+            listOf(runCatching { playbackUrl?.let(::URI)?.host }.getOrNull() ?: YOUTUBE_MUSIC_HOST)
         }
     val addresses = interfaces.flatMap { network -> network.inetAddresses.toList().map { it to network.name } }.toMap()
-    return playbackRouteState(hosts, addresses, proxies.joinToString())
+    return PlaybackNetworkSignal(hosts, addresses, proxies.joinToString())
 }
 
 internal fun playbackRouteState(
@@ -111,8 +149,13 @@ internal fun playbackRouteState(
     proxyConfiguration: String = "",
     resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
     routeAddress: (InetAddress) -> InetAddress = ::playbackRouteAddress,
+    fallbackHosts: List<String> = emptyList(),
 ): PlaybackNetworkState {
-    val routes = playbackRouteAddresses(hosts, interfacesByAddress.keys, resolve, routeAddress)
+    // A failed CDN host must not prevent the resolver from requesting a replacement through the API.
+    val routes =
+        playbackRouteAddresses(hosts, interfacesByAddress.keys, resolve, routeAddress).ifEmpty {
+            playbackRouteAddresses(fallbackHosts, interfacesByAddress.keys, resolve, routeAddress)
+        }
     if (routes.isEmpty()) return PlaybackNetworkState(scope = "offline", connected = false)
     val fingerprint = routes.map { "${interfacesByAddress[it]}:${it.hostAddress}" }.sorted().joinToString(";") + proxyConfiguration
     val digest =
@@ -130,13 +173,6 @@ private fun playbackRouteAddress(destination: InetAddress): InetAddress =
         socket.connect(InetSocketAddress(destination, 443))
         socket.localAddress
     }
-
-internal fun hasPlaybackRoute(
-    hosts: List<String>,
-    activeAddresses: Set<InetAddress>,
-    resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
-    routeAddress: (InetAddress) -> InetAddress = ::playbackRouteAddress,
-): Boolean = playbackRouteAddresses(hosts, activeAddresses, resolve, routeAddress).isNotEmpty()
 
 private fun playbackRouteAddresses(
     hosts: List<String>,

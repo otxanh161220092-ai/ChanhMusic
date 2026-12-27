@@ -70,7 +70,6 @@ import com.metrolist.desktop.state.playback.PlayerState
 import com.metrolist.desktop.storage.DownloadState
 import com.metrolist.shared.constants.ListItemHeight
 import com.metrolist.shared.constants.ListThumbnailSize
-import com.metrolist.shared.constants.ThumbnailCornerRadius
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.artist
 import com.metrolist.shared.generated.resources.browse
@@ -93,18 +92,25 @@ import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.previewAspectRatio
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.settings.ArtistNameAliases
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
+import com.metrolist.shared.settings.displayNames
 import com.metrolist.shared.settings.displayTitle
+import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.shared.ui.components.AiBadge
 import com.metrolist.shared.ui.components.CollectionPreviews
 import com.metrolist.shared.ui.components.ListItemTitle
 import com.metrolist.shared.ui.components.animateCurrentSongColors
 import com.metrolist.shared.ui.components.animatedCurrentSongArtworkShape
 import com.metrolist.shared.ui.components.currentSongSemantics
 import com.metrolist.shared.ui.components.images.AsyncImage
+import com.metrolist.shared.ui.components.isAiLabeled
+import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.components.playbackMarquee
 import com.metrolist.shared.ui.components.rememberCurrentSongArtworkRotation
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -112,7 +118,9 @@ import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.menu.cursorContextMenu
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.navigation.navigationPopupSource
+import com.metrolist.shared.ui.theme.gridCellShape
 import com.metrolist.shared.ui.utils.artistArtworkShape
+import com.metrolist.shared.ui.utils.turn
 import com.metrolist.shared.utils.formatDuration
 import org.jetbrains.compose.resources.stringResource
 
@@ -141,13 +149,13 @@ fun SongMetadataRow(
     modifier: Modifier = Modifier,
     contentColor: Color = colorScheme.onSurfaceVariant,
 ) {
-    val effectiveSong = SongMetadataState.apply(song)
+    val effectiveSong = SongMetadataState.displayed(song)
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (PlayerState.isLiked(song.id)) {
+        if (SongLikeState.isLikedAsState(song.id)) {
             Icon(
                 imageVector = SongStatusIcons.Liked,
                 contentDescription = stringResource(Res.string.song_liked),
@@ -163,10 +171,13 @@ fun SongMetadataRow(
                 modifier = Modifier.size(10.dp),
             )
         }
+        if (song.isAiLabeled()) AiBadge()
+        if (song.isExplicit) ExplicitBadge()
+        SongDownloadBadge(song.id, colorScheme)
         Text(
             text =
                 buildString {
-                    append(effectiveSong.artists.joinToString { it.displayName })
+                    append(effectiveSong.artists.displayNames())
                     effectiveSong.duration?.let {
                         if (isNotEmpty()) append(" ·\u00a0")
                         append(formatDuration(it * 1000))
@@ -178,8 +189,6 @@ fun SongMetadataRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.playbackMarquee(),
         )
-
-        SongDownloadBadge(song.id, colorScheme)
     }
 }
 
@@ -189,14 +198,14 @@ private fun SongDownloadBadge(
     colorScheme: ColorScheme,
 ) {
     val downloadState by remember(songId) { derivedStateOf { LibraryState.downloadStates[songId] } }
-    val rawProgress by remember(songId) { derivedStateOf { LibraryState.downloadProgress[songId] ?: 0f } }
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-    )
 
     when (downloadState) {
         DownloadState.DOWNLOADING -> {
+            val rawProgress by remember(songId) { derivedStateOf { LibraryState.downloadProgress[songId] ?: 0f } }
+            val animatedProgress by animateFloatAsState(
+                targetValue = rawProgress,
+                animationSpec = spring(stiffness = Spring.StiffnessLow),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -254,7 +263,6 @@ fun YTListItem(
     colorScheme: ColorScheme,
     modifier: Modifier = Modifier,
     trailingContent: @Composable (() -> Unit)? = null,
-    onRenamePlaylist: ((PlaylistItem) -> Unit)? = null,
     onDeletePlaylist: ((PlaylistItem) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -264,7 +272,8 @@ fun YTListItem(
     val isHovered by hoverIS.collectIsHoveredAsState()
     val isFocused by hoverIS.collectIsFocusedAsState()
     val showActions = isHovered || isFocused
-    val iconAlpha by animateFloatAsState(if (showActions) 1f else 0f, label = "iconAlpha")
+    val iconAlphaState = animateFloatAsState(if (showActions) 1f else 0f, label = "iconAlpha")
+    val showPlayOverlay by remember(iconAlphaState) { derivedStateOf { iconAlphaState.value > 0f } }
 
     val finalOnClick = {
         if (enabled) {
@@ -281,7 +290,7 @@ fun YTListItem(
     val shape =
         animatedCurrentSongArtworkShape(
             isCurrentTrack,
-            if (item is ArtistItem) artistArtworkShape(item.id) else RoundedCornerShape(ThumbnailCornerRadius),
+            if (item is ArtistItem) artistArtworkShape(item.id) else gridCellShape(),
         )
     val colors = animateCurrentSongColors(isCurrentTrack, colorScheme)
     val contentColor = colors.content
@@ -300,7 +309,8 @@ fun YTListItem(
     val previewThumbnail = song?.previewThumbnailUrl ?: thumbnail
     val listThumbnailModifier = Modifier.songThumbSize(song, ListThumbnailSize)
     val artworkInset = if (isCurrentTrack) ListThumbnailSize * ((song?.previewAspectRatio ?: 1f) - 1f).coerceAtLeast(0f) / 2 else 0.dp
-    val artworkRotation by rememberCurrentSongArtworkRotation(isCurrentTrack, PlayerState.isPlaying)
+    val isCurrentPlaying = isCurrentTrack && PlayerState.isPlaying
+    val artworkRotation = rememberCurrentSongArtworkRotation(isCurrentTrack, isCurrentPlaying)
 
     if (item is ArtistItem && ArtistState.artistIconSource != ArtistSource.YOUTUBE) {
         LaunchedEffect(item.id, ArtistState.artistIconSource) {
@@ -319,7 +329,7 @@ fun YTListItem(
                     .alpha(if (enabled) 1f else 0.38f)
                     .clip(if (isCurrentTrack) CircleShape else RoundedCornerShape(8.dp))
                     .background(colors.container)
-                    .currentSongSemantics(isCurrentTrack, PlayerState.isPlaying)
+                    .currentSongSemantics(isCurrentTrack, isCurrentPlaying)
                     .hoverable(hoverIS)
                     .clickable(
                         interactionSource = hoverIS,
@@ -332,7 +342,7 @@ fun YTListItem(
                 Box(
                     modifier =
                         listThumbnailModifier
-                            .graphicsLayer { rotationZ = artworkRotation }
+                            .turn { artworkRotation.value }
                             .clip(shape),
                 ) {
                     AsyncImage(
@@ -341,15 +351,15 @@ fun YTListItem(
                             Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = artworkInset)
-                                .graphicsLayer { rotationZ = -artworkRotation },
+                                .graphicsLayer { rotationZ = -artworkRotation.value },
                     )
                 }
-                if (enabled && !isCurrentTrack && item is SongItem) {
+                if (enabled && !isCurrentTrack && item is SongItem && showPlayOverlay) {
                     Box(
                         modifier =
                             Modifier
                                 .matchParentSize()
-                                .alpha(iconAlpha)
+                                .graphicsLayer { alpha = iconAlphaState.value }
                                 .clip(shape)
                                 .background(Color.Black.copy(alpha = 0.6f)),
                         contentAlignment = Alignment.Center,
@@ -378,12 +388,12 @@ fun YTListItem(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 ListItemTitle(
-                    text = (item as? SongItem)?.let(SongMetadataState::apply)?.title ?: item.displayTitle,
-                    isExplicit = (item as? SongItem)?.isExplicit == true,
+                    text = (item as? SongItem)?.let { SongMetadataState.displayed(it) }?.title ?: item.displayTitle,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = contentColor,
                     modifier = Modifier,
+                    maxLines = if (item is SongItem && !item.isPodcast && Settings.shared.multilineSongTitles) 3 else 1,
                 )
 
                 if (item is SongItem) {
@@ -456,7 +466,11 @@ fun YTListItem(
 
             IconButton(
                 onClick = contextMenu::open,
-                modifier = Modifier.alpha(iconAlpha).size(48.dp).navigationPopupSource(),
+                modifier =
+                    Modifier
+                        .graphicsLayer { alpha = iconAlphaState.value }
+                        .size(48.dp)
+                        .navigationPopupSource(),
                 shapes = IconButtonDefaults.shapes(),
             ) {
                 Icon(
@@ -492,7 +506,6 @@ fun YTListItem(
                     expanded = contextMenu.expanded,
                     offset = contextMenu.offset,
                     onDismiss = contextMenu::dismiss,
-                    onRename = onRenamePlaylist?.let { action -> { action(item) } },
                     onDelete = onDeletePlaylist?.let { action -> { action(item) } },
                 )
             }

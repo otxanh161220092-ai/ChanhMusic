@@ -4,15 +4,14 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -48,9 +46,9 @@ import com.metrolist.android.locale.rememberAppLanguageChoices
 import com.metrolist.android.playback.AudioCacheManager
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.android.playback.PlayerConnection
-import com.metrolist.android.spotifyimport.SpotifyLoginScreen
-import com.metrolist.android.spotifyimport.androidSpotifyImportManager
 import com.metrolist.android.ui.component.rememberMetroEqProfilePicker
+import com.metrolist.android.ui.components.AppIconSelectorDialog
+import com.metrolist.android.ui.components.getAvailableAppIcons
 import com.metrolist.android.ui.download.rememberDownloadPermissionGate
 import com.metrolist.android.ui.player.CanvasCache
 import com.metrolist.android.ui.screens.settings.AndroidAboutScreen
@@ -64,10 +62,13 @@ import com.metrolist.android.ui.screens.settings.UpdatesScreen
 import com.metrolist.android.update.AppUpdateManager
 import com.metrolist.android.update.AppUpdateState
 import com.metrolist.android.utils.AppFontManager
-import com.metrolist.android.utils.AppIcon
 import com.metrolist.android.utils.IconUtils
 import com.metrolist.android.utils.QuickFontManager
 import com.metrolist.android.utils.SentryManager
+import com.metrolist.android.utils.calculateDirectorySize
+import com.metrolist.android.utils.isAndroidCrashReportingAvailable
+import com.metrolist.android.utils.launchSafely
+import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.HomeViewModel
 import com.metrolist.android.viewmodels.SearchViewModel
 import com.metrolist.shared.generated.resources.Res
@@ -90,12 +91,12 @@ import com.metrolist.shared.generated.resources.device_language
 import com.metrolist.shared.generated.resources.search_history_removal_failed
 import com.metrolist.shared.generated.resources.settings_storage_summary
 import com.metrolist.shared.generated.resources.settings_updates_available_description
-import com.metrolist.shared.generated.resources.spotify_import_error_sign_in_failed
 import com.metrolist.shared.generated.resources.updates_no_updates
 import com.metrolist.shared.settings.FontOption
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.applyContentRegion
 import com.metrolist.shared.state.contentCountryCodes
+import com.metrolist.shared.ui.settings.AppIcon
 import com.metrolist.shared.ui.settings.PlayerLyricsSettingsPreview
 import com.metrolist.shared.ui.settings.SettingsChangeEffect
 import com.metrolist.shared.ui.settings.SettingsChoice
@@ -108,15 +109,15 @@ import com.metrolist.shared.ui.settings.SharedSettingsScreen
 import com.metrolist.shared.ui.settings.settingsHomeSections
 import com.metrolist.shared.ui.utils.rememberFileSizeFormatter
 import com.metrolist.shared.viewmodels.PlayerViewModel
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import java.io.File
 import java.util.Locale
 import com.metrolist.shared.settings.Settings as SharedPreferences
 
@@ -148,6 +149,12 @@ fun SettingsScreen(
     val miniPlayerInset = LocalMiniPlayerBottomInset.current
     val appUpdateState by AppUpdateManager.state.collectAsState()
     val configuration = LocalConfiguration.current
+    var availableAppIcons by remember(context, configuration) {
+        mutableStateOf(listOf(AppIcon.fromPreference(SharedPreferences.shared.appIcon)))
+    }
+    LaunchedEffect(context, configuration) {
+        availableAppIcons = withContext(Dispatchers.IO) { getAvailableAppIcons(context) }
+    }
     val systemLocale = remember(configuration) { AppLocale.systemLocale(context) }
     val systemDefaultLabel = stringResource(Res.string.app_language_system)
     val contentLanguageChoices = rememberAppLanguageChoices()
@@ -173,44 +180,62 @@ fun SettingsScreen(
         remember(contentLanguageChoices, deviceLanguageLabel) {
             listOf(SettingsChoice("device", deviceLanguageLabel)) + contentLanguageChoices.drop(1)
         }
+
+    fun applyAppIcon(icon: AppIcon) {
+        SharedPreferences.shared.appIcon = icon.name
+        IconUtils.setIcon(context, icon)
+    }
+    var showAppIconDialog by remember { mutableStateOf(false) }
+    if (showAppIconDialog) {
+        AppIconSelectorDialog(
+            availableIcons = availableAppIcons,
+            currentIcon = AppIcon.fromPreference(SharedPreferences.shared.appIcon),
+            onDismiss = { showAppIconDialog = false },
+            onApply = { icon ->
+                applyAppIcon(icon)
+                showAppIconDialog = false
+            },
+        )
+    }
     val appIconChoices =
-        AppIcon.entries.map { icon ->
+        availableAppIcons.map { icon ->
             SettingsChoice(
                 id = icon.name,
-                label = stringResource(icon.labelRes),
-                preview = {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))) {
-                        icon.previewBackgroundRes?.let { background ->
-                            Image(painterResource(background), contentDescription = null, modifier = Modifier.matchParentSize())
-                        }
-                        Image(painterResource(icon.previewRes), contentDescription = null, modifier = Modifier.matchParentSize())
-                    }
-                },
+                label = stringResource(icon.label),
             )
         }
     val customFontFile = SharedPreferences.shared.androidCustomFontFile
-    val hasCustomFont = AppFontManager.hasImportedFont(context, customFontFile)
+    var hasCustomFont by remember(context, customFontFile) { mutableStateOf(!customFontFile.isNullOrBlank()) }
+    LaunchedEffect(context, customFontFile) {
+        hasCustomFont = withContext(Dispatchers.IO) { AppFontManager.hasImportedFont(context, customFontFile) }
+    }
     var downloadingFontId by remember { mutableStateOf<String?>(null) }
     var installedFontIds by remember { mutableStateOf<Set<String>?>(null) }
     val importCustomFontLabel = stringResource(Res.string.app_font_import_custom)
     LaunchedEffect(downloadingFontId) {
         installedFontIds = QuickFontManager.downloadedFontIds(context)
     }
+    var fontImportJob by remember { mutableStateOf<Job?>(null) }
     val fontPicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch {
-                withContext(Dispatchers.IO) { AppFontManager.importFont(context, uri) }
-                    .onSuccess { font ->
-                        SharedPreferences.shared.appFont = FontOption.SYSTEM
-                        SharedPreferences.shared.androidCustomFontFile = font.fileName
-                        SharedPreferences.shared.androidCustomFontName = font.displayName
-                        SharedPreferences.shared.androidActiveFontId = QuickFontManager.CUSTOM_ID
-                        Toast.makeText(context, getString(Res.string.app_font_applied, font.displayName), Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        Toast.makeText(context, getString(Res.string.app_font_invalid), Toast.LENGTH_LONG).show()
-                    }
-            }
+            fontImportJob?.cancel()
+            fontImportJob =
+                scope.launch {
+                    AppFontManager
+                        .importFont(context, uri) { font ->
+                            val previousFile = SharedPreferences.shared.androidCustomFontFile
+                            SharedPreferences.shared.androidCustomFontFile = font.fileName
+                            SharedPreferences.shared.androidCustomFontName = font.displayName
+                            SharedPreferences.shared.appFont = FontOption.SYSTEM
+                            SharedPreferences.shared.androidActiveFontId = QuickFontManager.CUSTOM_ID
+                            previousFile
+                        }.onSuccess { font ->
+                            Toast.makeText(context, getString(Res.string.app_font_applied, font.displayName), Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            Toast.makeText(context, getString(Res.string.app_font_invalid), Toast.LENGTH_LONG).show()
+                        }
+                }
         }
     val fontPrimaryActions =
         listOf(
@@ -223,11 +248,15 @@ fun SettingsScreen(
                     hasCustomFont || SharedPreferences.shared.androidActiveFontId != QuickFontManager.SYSTEM_ID ||
                         SharedPreferences.shared.appFont != FontOption.SYSTEM,
                 onClick = {
+                    fontImportJob?.cancel()
+                    val previousFile = SharedPreferences.shared.androidCustomFontFile
                     SharedPreferences.shared.appFont = FontOption.SYSTEM
                     SharedPreferences.shared.androidActiveFontId = QuickFontManager.SYSTEM_ID
                     SharedPreferences.shared.androidCustomFontFile = ""
                     SharedPreferences.shared.androidCustomFontName = ""
-                    AppFontManager.removeImportedFont(context)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        AppFontManager.retireImportedFont(context, previousFile)
+                    }
                 },
             ),
             SettingsHostAction(
@@ -235,7 +264,7 @@ fun SettingsScreen(
                 title = stringResource(Res.string.app_font_choose),
                 description = if (hasCustomFont) SharedPreferences.shared.androidCustomFontName else importCustomFontLabel,
                 onClick = {
-                    fontPicker.launch(arrayOf("*/*"))
+                    fontPicker.launchSafely(context, arrayOf("*/*"))
                 },
             ),
         )
@@ -302,7 +331,7 @@ fun SettingsScreen(
                     }
                 val animatedCoverCacheSize = withContext(Dispatchers.IO) { CanvasCache.get(context).sizeBytes() }
                 totalCacheSize = songCacheSize + imageCacheSize + downloadSize + animatedCoverCacheSize
-                freeStorageSize = withContext(Dispatchers.IO) { context.filesDir.usableSpace }
+                freeStorageSize = withContext(Dispatchers.IO) { StatFs(context.filesDir.path).availableBytes }
             } finally {
                 isCalculatingCacheSize = false
             }
@@ -310,10 +339,15 @@ fun SettingsScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, configuration) {
         val observer =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) updateStorageStats()
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    updateStorageStats()
+                    scope.launch {
+                        availableAppIcons = withContext(Dispatchers.IO) { getAvailableAppIcons(context) }
+                    }
+                }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -362,7 +396,7 @@ fun SettingsScreen(
             }
         }
         val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
-        if (fallback.resolveActivity(context.packageManager) != null) context.startActivity(fallback)
+        context.startActivitySafely(fallback)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -410,6 +444,7 @@ fun SettingsScreen(
                     availablePages = availablePages,
                     initialPage = initialPage,
                     externalPages = setOf(SettingsPageId.SUPPORTED_LINKS),
+                    crashReportingAvailable = isAndroidCrashReportingAvailable(),
                     onPageChanged = { page ->
                         if (page != currentPage) {
                             currentPage?.let(pageViewModels::clearKey)
@@ -435,6 +470,10 @@ fun SettingsScreen(
                             SettingsHostChoice.LYRICS_TARGET_LANGUAGE to lyricsTargetLanguageChoices,
                             SettingsHostChoice.APP_ICON to appIconChoices,
                         ),
+                    onAppIconClick = {
+                        availableAppIcons = getAvailableAppIcons(context)
+                        showAppIconDialog = true
+                    },
                     onHostChoiceSelected = { choice, selected ->
                         when (choice) {
                             SettingsHostChoice.CONTENT_LANGUAGE -> {
@@ -458,9 +497,7 @@ fun SettingsScreen(
                             }
 
                             SettingsHostChoice.APP_ICON -> {
-                                val icon = AppIcon.fromPreference(selected)
-                                SharedPreferences.shared.appIcon = icon.name
-                                IconUtils.setIcon(context, icon)
+                                applyAppIcon(AppIcon.fromPreference(selected))
                             }
 
                             SettingsHostChoice.ARTIST_ICON_SOURCE,
@@ -563,6 +600,14 @@ fun SettingsScreen(
                                 }
                             }
 
+                            SettingsChangeEffect.AUTO_DOWNLOAD_PLAYLIST_ADDITIONS -> {
+                                if (value == true) {
+                                    requireDownloadNotifications { SharedPreferences.shared.autoDownloadPlaylistAdditions = true }
+                                } else {
+                                    SharedPreferences.shared.autoDownloadPlaylistAdditions = false
+                                }
+                            }
+
                             SettingsChangeEffect.CONTENT,
                             SettingsChangeEffect.RESTART,
                             SettingsChangeEffect.PLAYBACK_SPEED,
@@ -574,13 +619,6 @@ fun SettingsScreen(
                 ),
             modifier = Modifier.fillMaxSize(),
         )
-    }
-}
-
-private fun File.calculateDirectorySize(): Long {
-    if (!exists()) return 0L
-    return listFiles().orEmpty().sumOf { file ->
-        if (file.isDirectory) file.calculateDirectorySize() else file.length()
     }
 }
 

@@ -3,18 +3,20 @@ package com.metrolist.shared.settings
 import android.content.Context
 import android.os.Looper
 import android.util.AtomicFile
-import android.util.Log
 import com.metrolist.shared.constants.AiSlopBlocklistCacheKey
-import com.russhwolf.settings.Settings
+import com.metrolist.shared.constants.PersistentPlaybackStateKey
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import com.russhwolf.settings.Settings as MultiplatformSettings
 
 internal class AndroidFileSettings(
     context: Context,
-    private val delegate: Settings,
-) : Settings by delegate,
+    private val delegate: MultiplatformSettings,
+) : MultiplatformSettings by delegate,
     FlushableSettings,
     BatchSettings {
     private val files =
@@ -31,7 +33,7 @@ internal class AndroidFileSettings(
                 try {
                     migrateLargeSetting(delegate, key, file.exists()) { write(file, it) }
                 } catch (error: Exception) {
-                    Log.e("Settings", "Could not migrate blob $key", error)
+                    logSettingsFailure("Could not migrate blob $key", error)
                 }
             }
         }
@@ -50,7 +52,7 @@ internal class AndroidFileSettings(
                     writeFailures.remove(key)
                 } catch (error: Exception) {
                     writeFailures[key] = error
-                    Log.e("Settings", "Could not persist settings blob", error)
+                    logSettingsFailure("Could not persist settings blob", error)
                     throw error
                 }
             }
@@ -92,6 +94,26 @@ internal class AndroidFileSettings(
         val file = files[key] ?: return delegate.getStringOrNull(key)
         return read { if (file.exists()) file.openRead().bufferedReader().use { it.readText() } else delegate.getStringOrNull(key) }
     }
+
+    fun <T> readPlaybackState(decode: (InputStream) -> T): T? =
+        read {
+            val file = files.getValue(PersistentPlaybackStateKey)
+            if (file.exists()) {
+                file.openRead().use { if (it.channel.size() == 0L) null else decode(it) }
+            } else {
+                delegate
+                    .getStringOrNull(PersistentPlaybackStateKey)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.byteInputStream()
+                    ?.use(decode)
+            }
+        }
+
+    fun writePlaybackState(encode: (OutputStream) -> Unit) =
+        mutate(PersistentPlaybackStateKey) {
+            write(files.getValue(PersistentPlaybackStateKey), encode)
+            if (delegate.hasKey(PersistentPlaybackStateKey)) delegate.remove(PersistentPlaybackStateKey)
+        }
 
     override fun putString(
         key: String,
@@ -139,10 +161,15 @@ internal class AndroidFileSettings(
     private fun write(
         file: AtomicFile,
         value: String,
+    ) = write(file) { it.write(value.toByteArray(Charsets.UTF_8)) }
+
+    private fun write(
+        file: AtomicFile,
+        encode: (OutputStream) -> Unit,
     ) {
         val output = file.startWrite()
         try {
-            output.write(value.toByteArray(Charsets.UTF_8))
+            encode(output)
             file.finishWrite(output)
         } catch (error: Exception) {
             file.failWrite(output)
@@ -150,3 +177,7 @@ internal class AndroidFileSettings(
         }
     }
 }
+
+fun <T> Settings.readPlaybackState(decode: (InputStream) -> T): T? = (settings as AndroidFileSettings).readPlaybackState(decode)
+
+fun Settings.writePlaybackState(encode: (OutputStream) -> Unit) = (settings as AndroidFileSettings).writePlaybackState(encode)

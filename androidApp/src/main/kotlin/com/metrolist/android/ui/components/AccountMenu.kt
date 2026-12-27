@@ -19,7 +19,6 @@ fun AccountMenu(
     onNavigateToLogin: () -> Unit,
     onNavigateToTokenLogin: () -> Unit,
     onNavigateToSwitchChannel: () -> Unit,
-    onNavigateToHistory: (() -> Unit)? = null,
     onNavigateToStatistics: () -> Unit,
     onNavigateToIntegrations: () -> Unit,
     onNavigateToSettings: () -> Unit,
@@ -46,7 +45,6 @@ fun AccountMenu(
         onSignIn = onNavigateToLogin,
         onTokenLogin = onNavigateToTokenLogin,
         onSwitchChannel = onNavigateToSwitchChannel,
-        onNavigateToHistory = onNavigateToHistory,
         onNavigateToStatistics = onNavigateToStatistics,
         onNavigateToIntegrations = onNavigateToIntegrations,
         onNavigateToSettings = onNavigateToSettings,
@@ -55,6 +53,6 @@ fun AccountMenu(
             onSuccess()
         },
         initialFocusRequester = initialFocusRequester,
-        focusModifier = { shape -> Modifier.tvFocusHighlight(shape) },
+        focusModifier = { shape -> Modifier.tvFocusHighlight(shape, outlined = true) },
     )
 }

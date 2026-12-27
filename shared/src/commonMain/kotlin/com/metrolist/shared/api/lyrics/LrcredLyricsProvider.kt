@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.api.lyrics
 
+import com.metrolist.shared.utils.WHITESPACE_REGEX
 import io.ktor.client.HttpClient
 import io.ktor.client.request.parameter
 import io.ktor.client.request.prepareGet
@@ -42,7 +43,6 @@ private const val LRCRED_BASE_URL = "https://lrc.red/api/v1"
 private const val MAX_LYRICS_RESPONSE_BYTES = 1024 * 1024
 
 private val NON_ALPHANUMERIC_OR_SPACE = Regex("""[^\p{L}\p{N}\s]""")
-private val MULTIPLE_SPACES = Regex("""\s+""")
 private val BRACKETED_FEAT =
     Regex("""[\(\[](?:feat\.?|ft\.?|with|prod\.?|bonus track|remaster(?:ed)?)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
 private val TRAILING_FEAT =
@@ -106,14 +106,16 @@ class LrcredLyricsProvider(
         album: String? = null,
         videoId: String? = null,
         isrc: String? = null,
+        singleAttempt: Boolean = false,
     ): String? {
         try {
-            val lyrics = fetchFromApi(title, artist, duration, album, isrc)
+            val lyrics = fetchFromApi(title, artist, duration, album, isrc, singleAttempt)
             if (lyrics != null) return lyrics
+            if (singleAttempt) return null
 
             val cleanTitle = cleanVideoTitle(title)
             if (cleanTitle != title || (duration != null && duration > 0)) {
-                val fallback = fetchFromApi(cleanTitle, artist, duration = null, album = album, isrc = isrc)
+                val fallback = fetchFromApi(cleanTitle, artist, duration = null, album = album, isrc = isrc, singleAttempt = false)
                 if (fallback != null) return fallback
             }
 
@@ -131,6 +133,7 @@ class LrcredLyricsProvider(
         duration: Long?,
         album: String?,
         isrc: String?,
+        singleAttempt: Boolean,
     ): String? {
         val query = "$title $artist".trim()
         if (query.isEmpty()) return null
@@ -140,7 +143,7 @@ class LrcredLyricsProvider(
                 expectMissingLyrics()
                 parameter("q", query)
             }
-        val body = response.readLyricsText(MAX_LYRICS_RESPONSE_BYTES) ?: return null
+        val body = response.readLyricsText(MAX_LYRICS_RESPONSE_BYTES, singleAttempt) ?: return null
         val data = json.decodeFromString<LrcredSearchResponse>(body)
         if (data.results.isEmpty()) return null
 
@@ -158,7 +161,7 @@ class LrcredLyricsProvider(
         val fullLyricsUrl = if (lyricsUrl.startsWith("/")) "https://lrc.red$lyricsUrl" else lyricsUrl
 
         val lyricsResponse = httpClient.prepareGet(fullLyricsUrl) { expectMissingLyrics() }
-        val ttmlText = lyricsResponse.readLyricsText(MAX_LYRICS_RESPONSE_BYTES) ?: return null
+        val ttmlText = lyricsResponse.readLyricsText(MAX_LYRICS_RESPONSE_BYTES, singleAttempt) ?: return null
         if (ttmlText.isBlank()) return null
 
         return parseTtmlToMlx(
@@ -178,7 +181,7 @@ class LrcredLyricsProvider(
             return str
                 .lowercase()
                 .replace(NON_ALPHANUMERIC_OR_SPACE, " ")
-                .replace(MULTIPLE_SPACES, " ")
+                .replace(WHITESPACE_REGEX, " ")
                 .trim()
         }
 

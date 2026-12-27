@@ -19,16 +19,21 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.api.lyrics.AiProviderPresets
 import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.repository.LyricsRepository
 import com.metrolist.shared.settings.LyricsTextSizeRange
 import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.LyricsOffsetEditor
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.koin.mp.KoinPlatform
 import kotlin.math.roundToInt
 
 private fun isDirectLyricsTranslationProvider(provider: String): Boolean = provider == "DeepL (keyless)" || provider == "Google Translate"
@@ -99,6 +104,7 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                             onSettingValueChanged()
                         },
                         onDone = null,
+                        sliderColors = denseSliderColors(),
                         title = stringResource(Res.string.global_lyrics_offset),
                     )
                     Text(
@@ -127,6 +133,16 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                 description = stringResource(Res.string.lyrics_show_on_player_desc),
                 checked = settings.showLyricsOnPlayer,
             ) { settings.showLyricsOnPlayer = it }
+            // The desktop player has its own layout and does not place the line by this setting.
+            if (host.platform != SettingsPlatform.DESKTOP) {
+                switch(
+                    id = "activeLyricsAboveArtwork",
+                    title = stringResource(Res.string.lyrics_active_line_above_artwork),
+                    description = stringResource(Res.string.lyrics_active_line_above_artwork_desc),
+                    checked = settings.activeLyricsAboveArtwork,
+                    enabled = settings.showLyricsOnPlayer,
+                ) { settings.activeLyricsAboveArtwork = it }
+            }
             switch(
                 id = "hideStatusBar",
                 title = stringResource(Res.string.lyrics_hide_status_bar_fullscreen),
@@ -164,6 +180,12 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                 range = LyricsTextSizeRange,
                 steps = 29,
             ) { settings.lyricsTextSize = it.roundToInt().toFloat() }
+            switch(
+                id = "lyricsAlwaysShowBackgroundLines",
+                title = stringResource(Res.string.lyrics_always_show_background_lines),
+                description = stringResource(Res.string.lyrics_always_show_background_lines_description),
+                checked = settings.lyricsAlwaysShowBackgroundLines,
+            ) { settings.lyricsAlwaysShowBackgroundLines = it }
             inlineSlider(
                 id = "lyricsLineSpacing",
                 title = stringResource(Res.string.lyrics_line_spacing),
@@ -253,6 +275,16 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     LyricsProviderOrderSetting()
                 }
             }
+            val scope = rememberCoroutineScope()
+            val lyricsRepository = remember { KoinPlatform.getKoin().get<LyricsRepository>() }
+            group("fetchedLyrics", stringResource(Res.string.fetched_lyrics)) {
+                action(
+                    id = "clearFetchedLyrics",
+                    title = stringResource(Res.string.clear_fetched_lyrics),
+                    description = stringResource(Res.string.clear_fetched_lyrics_description),
+                    confirmationMessage = stringResource(Res.string.clear_fetched_lyrics_confirm),
+                ) { scope.launch { lyricsRepository.clearFetchedLyrics() } }
+            }
         }
     }
 
@@ -261,6 +293,7 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
         val provider = preset.id
         val directProvider = isDirectLyricsTranslationProvider(provider)
         val oauthConnected = preset.supportsOAuth && settings.lyricsOpenRouterOAuthKey.isNotBlank()
+        val connectionTestState = rememberAiLyricsConnectionTestState(provider)
         val activationChoices =
             listOf(
                 SettingsChoice("Automatic", stringResource(Res.string.automatic)),
@@ -280,8 +313,8 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
             )
         customPage(
             id = SettingsPageId.LYRICS_AI_SETUP,
-            title = stringResource(Res.string.ai_setup_title),
-            subtitle = stringResource(Res.string.ai_setup_description),
+            title = stringResource(Res.string.ai_translation_enable),
+            subtitle = stringResource(Res.string.ai_setup_summary),
             icon = MetrolistIcons.Outlined.Translate,
             tone = SettingsTone.ROSE,
         )
@@ -297,16 +330,19 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     "aiSetup",
                     stringResource(Res.string.ai_setup_title),
                     SettingsPageId.LYRICS_AI_SETUP,
-                    description = stringResource(Res.string.ai_setup_description),
+                    description = stringResource(Res.string.ai_setup_summary),
                 )
             }
             group("runtime", stringResource(Res.string.ai_runtime)) {
-                switch(
-                    id = "translationEnabled",
-                    title = stringResource(Res.string.ai_translation_enable),
-                    description = stringResource(Res.string.ai_translation_enable_description),
-                    checked = settings.lyricsAiTranslationEnabled,
-                ) { settings.lyricsAiTranslationEnabled = it }
+                // Without a working service the setup above is the way in; it names the service the lyrics go to.
+                if (settings.lyricsAiTranslationEnabled || settings.hasLyricsAiCredentials) {
+                    switch(
+                        id = "translationEnabled",
+                        title = stringResource(Res.string.ai_translation_enable),
+                        description = stringResource(Res.string.ai_translation_enable_online_description),
+                        checked = settings.lyricsAiTranslationEnabled,
+                    ) { if (it) settings.turnOnLyricsTranslation() else settings.lyricsAiTranslationEnabled = false }
+                }
                 choice(
                     id = "activationMode",
                     title = stringResource(Res.string.ai_translation_trigger),
@@ -348,11 +384,7 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     description = stringResource(Res.string.settings_translation_provider_summary),
                 ) { onSettingValueChanged ->
                     AiProviderPicker(preset) { selected ->
-                        settings.setLyricsAiApiKey(provider, settings.lyricsAiApiKeyFor(provider))
-                        settings.lyricsAiProvider = selected.id
-                        if (selected.id != "OpenRouter") settings.lyricsOpenRouterOAuthSession = ""
-                        if (selected.endpoint.isNotBlank()) settings.lyricsAiBaseUrl = selected.endpoint
-                        settings.lyricsAiModel = selected.defaultModel
+                        settings.selectLyricsAiProvider(selected)
                         if (isDirectLyricsTranslationProvider(selected.id)) settings.lyricsAiTranslationMode = "Literal"
                         onSettingValueChanged()
                     }
@@ -373,13 +405,23 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                             if (oauthConnected) {
                                 stringResource(Res.string.ai_openrouter_oauth_active)
                             } else {
-                                stringResource(if (apiKey.isBlank()) Res.string.required else Res.string.configured)
+                                stringResource(
+                                    when {
+                                        apiKey.isNotBlank() -> Res.string.configured
+                                        preset.keyless -> Res.string.ai_api_key_optional
+                                        else -> Res.string.required
+                                    },
+                                )
                             },
                         value = apiKey,
                         enabled = !oauthConnected,
                         secret = true,
                     ) {
-                        if (provider == "DeepL") settings.lyricsDeepLApiKey = it else settings.setLyricsAiApiKey(provider, it)
+                        if (provider == "DeepL") {
+                            settings.lyricsDeepLApiKey = it
+                        } else {
+                            settings.setLyricsAiApiKey(provider, it)
+                        }
                     }
                     if (preset.editableEndpoint) {
                         text(
@@ -404,8 +446,9 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
             }
             if (preset.isAi && !directProvider) {
                 val apiKey = settings.lyricsAiApiKeyFor(provider)
-                val modelsReady = oauthConnected || apiKey.isNotBlank() || preset.publicModelList
+                val modelsReady = oauthConnected || apiKey.isNotBlank() || preset.publicModelList || preset.keyless
                 val (modelKey, modelUrl) = settings.lyricsAiCredentials(provider)
+                val freeOnly = preset.keyless && modelKey.isBlank()
                 group("models", stringResource(Res.string.ai_models)) {
                     custom(
                         id = "translationModel",
@@ -421,6 +464,7 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                             apiKey = modelKey,
                             baseUrl = modelUrl,
                             allowBlank = false,
+                            freeOnly = freeOnly,
                             enabled = modelsReady,
                         ) { settings.lyricsAiModel = it }
                     }
@@ -441,14 +485,19 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     value = settings.lyricsAiSystemPrompt,
                     enabled =
                         preset.isAi && !directProvider &&
-                            (oauthConnected || settings.lyricsAiApiKeyFor(provider).isNotBlank() || preset.publicModelList),
+                            (
+                                oauthConnected ||
+                                    settings.lyricsAiApiKeyFor(provider).isNotBlank() ||
+                                    preset.publicModelList ||
+                                    preset.keyless
+                            ),
                     multiline = true,
                 ) { settings.lyricsAiSystemPrompt = it }
             }
             if (!directProvider) {
                 group("connectionTest", stringResource(Res.string.ai_test_connection)) {
                     custom(id = "aiConnectionTest", title = stringResource(Res.string.ai_test_connection)) {
-                        AiLyricsConnectionTestSetting(preset, provider, oauthConnected)
+                        AiLyricsConnectionTestSetting(provider, connectionTestState)
                     }
                 }
             }

@@ -27,9 +27,6 @@ internal class XmlElement(
     val children: List<XmlElement>
         get() = childNodes.filterIsInstance<XmlElement>()
 
-    val firstChild: XmlNode?
-        get() = childNodes.firstOrNull()
-
     val textContent: String
         get() =
             buildString {
@@ -112,7 +109,7 @@ private class SimpleXmlParser(
         var selfClosing = false
 
         while (pos < input.length) {
-            skipSpaces()
+            skipWhitespace()
             if (pos >= input.length) break
             if (input[pos] == '/' && pos + 1 < input.length && input[pos + 1] == '>') {
                 pos += 2
@@ -128,10 +125,10 @@ private class SimpleXmlParser(
                 pos++
                 continue
             }
-            skipSpaces()
+            skipWhitespace()
             if (pos < input.length && input[pos] == '=') {
                 pos++
-                skipSpaces()
+                skipWhitespace()
                 val value = readQuotedValue()
                 attrs[attrName] = value
             }
@@ -295,10 +292,6 @@ private class SimpleXmlParser(
         val start = pos
         while (pos < input.length && input[pos] != char) pos++
         return input.substring(start, pos)
-    }
-
-    private fun skipSpaces() {
-        while (pos < input.length && (input[pos] == ' ' || input[pos] == '\t' || input[pos] == '\n' || input[pos] == '\r')) pos++
     }
 
     private fun skipWhitespace() {

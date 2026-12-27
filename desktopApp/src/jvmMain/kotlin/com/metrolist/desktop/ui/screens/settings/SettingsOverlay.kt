@@ -58,15 +58,20 @@ import com.metrolist.desktop.ui.components.rememberMetroEqProfilePicker
 import com.metrolist.desktop.utils.AppLogger
 import com.metrolist.desktop.utils.DesktopFontManager
 import com.metrolist.desktop.utils.SentryManager
+import com.metrolist.desktop.utils.pickDesktopFile
+import com.metrolist.desktop.window.supportsHyprlandMiniplayerPin
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.app_font_active
 import com.metrolist.shared.generated.resources.app_font_checking
+import com.metrolist.shared.generated.resources.app_font_choose
 import com.metrolist.shared.generated.resources.app_font_download_and_use
 import com.metrolist.shared.generated.resources.app_font_download_error
 import com.metrolist.shared.generated.resources.app_font_downloading
 import com.metrolist.shared.generated.resources.app_font_google_sans
+import com.metrolist.shared.generated.resources.app_font_import_custom
 import com.metrolist.shared.generated.resources.app_font_installed
 import com.metrolist.shared.generated.resources.app_font_inter
+import com.metrolist.shared.generated.resources.app_font_invalid
 import com.metrolist.shared.generated.resources.app_font_maple_mono
 import com.metrolist.shared.generated.resources.app_font_system
 import com.metrolist.shared.generated.resources.app_language_system
@@ -92,7 +97,10 @@ import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.applyContentRegion
 import com.metrolist.shared.state.contentCountryCodes
 import com.metrolist.shared.ui.components.Dialog
+import com.metrolist.shared.ui.navigation.AdaptiveFormFactor
 import com.metrolist.shared.ui.navigation.Screen
+import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
+import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.settings.LyricsSettingsPreview
 import com.metrolist.shared.ui.settings.SettingsChangeEffect
 import com.metrolist.shared.ui.settings.SettingsChoice
@@ -105,8 +113,12 @@ import com.metrolist.shared.ui.settings.SharedSettingsScreen
 import com.metrolist.shared.ui.settings.settingsHomeSections
 import com.metrolist.shared.ui.settings.settingsPageSubtitle
 import com.metrolist.shared.ui.utils.rememberFileSizeFormatter
+import com.metrolist.shared.utils.OsUtil
+import com.metrolist.shared.utils.openUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import meow.nyx.spotlib.SpotifyClient
@@ -117,6 +129,7 @@ import java.util.Locale
 
 @Composable
 fun SettingsOverlay(colorScheme: ColorScheme) {
+    val adaptiveLayout = currentAdaptiveLayout(AdaptiveFormFactor.DESKTOP, Settings.shared.forceBottomNavBar)
     val formatFileSize = rememberFileSizeFormatter()
     var devtoolsUnlocked by remember { mutableStateOf(Settings.shared.devtoolsUnlocked) }
     val openDevtoolsOnLaunch = remember { UiState.openDevtoolsSettingsRequested }
@@ -166,26 +179,31 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
             )
         }
     val contentCountryChoices =
-        listOf(SettingsChoice(GlobalYouTube.SYSTEM, systemDefaultLabel)) +
-            contentCountryCodes
-                .asSequence()
-                .map { code ->
-                    SettingsChoice(
-                        code,
-                        Locale
-                            .Builder()
-                            .setRegion(code)
-                            .build()
-                            .getDisplayCountry(systemLocale)
-                            .ifBlank { code },
-                    )
-                }.sortedBy(SettingsChoice::label)
-                .toList()
+        remember(systemLocale, systemDefaultLabel) {
+            listOf(SettingsChoice(GlobalYouTube.SYSTEM, systemDefaultLabel)) +
+                contentCountryCodes
+                    .asSequence()
+                    .map { code ->
+                        SettingsChoice(
+                            code,
+                            Locale
+                                .Builder()
+                                .setRegion(code)
+                                .build()
+                                .getDisplayCountry(systemLocale)
+                                .ifBlank { code },
+                        )
+                    }.sortedBy(SettingsChoice::label)
+                    .toList()
+        }
     val homeSections = settingsHomeSections(HomeState.uiState)
     val scope = rememberCoroutineScope()
     var installedFontOptions by remember { mutableStateOf<Set<FontOption>?>(null) }
     var downloadingFont by remember { mutableStateOf<FontOption?>(null) }
     var failedFontDownload by remember { mutableStateOf<FontOption?>(null) }
+    var customFontName by remember { mutableStateOf<String?>(null) }
+    var failedFontImport by remember { mutableStateOf(false) }
+    val chooseFontTitle = stringResource(Res.string.app_font_choose)
     val fontLabels =
         mapOf(
             FontOption.INTER to stringResource(Res.string.app_font_inter),
@@ -211,7 +229,50 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                 enabled = downloadingFont == null,
                 onClick = { Settings.shared.appFont = FontOption.SYSTEM },
             ),
-        )
+        ) +
+            listOfNotNull(
+                SettingsHostAction(
+                    id = "chooseCustomFont",
+                    title = chooseFontTitle,
+                    description =
+                        if (failedFontImport) {
+                            stringResource(Res.string.app_font_invalid)
+                        } else {
+                            stringResource(Res.string.app_font_import_custom)
+                        },
+                    enabled = installedFontOptions != null && downloadingFont == null,
+                    onClick = {
+                        downloadingFont = FontOption.CUSTOM
+                        failedFontImport = false
+                        scope.launch {
+                            try {
+                                pickDesktopFile(chooseFontTitle, listOf("ttf", "otf"))?.let { file ->
+                                    DesktopFontManager.importCustom(file).fold(
+                                        onSuccess = { customFontName = it },
+                                        onFailure = { failedFontImport = true },
+                                    )
+                                }
+                            } finally {
+                                downloadingFont = null
+                            }
+                        }
+                    },
+                ),
+                customFontName?.let { name ->
+                    SettingsHostAction(
+                        id = FontOption.CUSTOM.name,
+                        title = name,
+                        description =
+                            if (Settings.shared.appFont == FontOption.CUSTOM) {
+                                stringResource(Res.string.app_font_active)
+                            } else {
+                                stringResource(Res.string.app_font_installed)
+                            },
+                        enabled = downloadingFont == null,
+                        onClick = { Settings.shared.appFont = FontOption.CUSTOM },
+                    )
+                },
+            )
     val fontDownloadActions =
         DesktopFontManager.downloadableOptions.map { option ->
             val installed = option in installedFontOptions.orEmpty()
@@ -236,14 +297,17 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                         downloadingFont = option
                         failedFontDownload = null
                         scope.launch {
-                            DesktopFontManager.download(option).fold(
-                                onSuccess = {
-                                    installedFontOptions = installedFontOptions.orEmpty() + option
-                                    Settings.shared.appFont = option
-                                },
-                                onFailure = { failedFontDownload = option },
-                            )
-                            downloadingFont = null
+                            try {
+                                DesktopFontManager.download(option).fold(
+                                    onSuccess = {
+                                        installedFontOptions = installedFontOptions.orEmpty() + option
+                                        Settings.shared.appFont = option
+                                    },
+                                    onFailure = { failedFontDownload = option },
+                                )
+                            } finally {
+                                downloadingFont = null
+                            }
                         }
                     }
                 },
@@ -261,15 +325,27 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                 id = "openLogFolder",
                 title = stringResource(Res.string.settings_open_log_folder),
                 description = stringResource(Res.string.settings_log_directory_summary),
-                enabled = Desktop.isDesktopSupported(),
-                onClick = { runCatching { Desktop.getDesktop().open(AppLogger.getLogDirectory()) } },
+                enabled = OsUtil.isLinux || OsUtil.isMac || Desktop.isDesktopSupported(),
+                onClick = {
+                    val logDir = AppLogger.getLogDirectory()
+                    if (runCatching {
+                            check(Desktop.isDesktopSupported())
+                            Desktop.getDesktop().open(logDir)
+                        }.isFailure && (OsUtil.isLinux || OsUtil.isMac)
+                    ) {
+                        val _ = runCatching { openUrl(logDir.toURI().toString()) }
+                    }
+                },
             ),
         )
 
     LaunchedEffect(Unit) {
         UiState.openDevtoolsSettingsRequested = false
         UiState.openPlaylistImportRequested = false
-        installedFontOptions = withContext(Dispatchers.IO) { DesktopFontManager.installedOptions() }
+        val (name, installed) = withContext(Dispatchers.IO) { DesktopFontManager.customFontName() to DesktopFontManager.installedOptions() }
+        customFontName = name
+        // Set last: it enables importing, so no import result can be overwritten by this read.
+        installedFontOptions = installed
     }
 
     val dismiss = {
@@ -284,6 +360,9 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        val canPinMiniplayer by produceState(false) {
+            value = withContext(Dispatchers.IO) { supportsHyprlandMiniplayerPin() }
+        }
         val downloadedFiles = LibraryState.downloadedFiles
         val cachedSongIds by produceState(emptySet<String>()) {
             withContext(Dispatchers.IO) {
@@ -327,15 +406,22 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                 host =
                     SharedSettingsHost(
                         platform = SettingsPlatform.DESKTOP,
+                        supportsHyprlandMiniplayerPin = canPinMiniplayer,
                         onSwitchYouTubeChannel = if (AuthState.isSignedIn) ({ UiState.showSwitchChannel = true }) else null,
                         lyricsPreview = { modifier ->
                             val song = PlayerState.currentTrack
-                            val castState by PlayerState.castManager.state.collectAsState()
+                            val castFlags =
+                                remember {
+                                    PlayerState.castManager.state
+                                        .map { it.isConnected to it.isBuffering }
+                                        .distinctUntilChanged()
+                                }
+                            val initialCast = PlayerState.castManager.state.value
+                            val castStatus by castFlags.collectAsState(initialCast.isConnected to initialCast.isBuffering)
                             LaunchedEffect(
                                 song?.id,
                                 PlayerState.isPlaying,
-                                Settings.shared.lyricsProviderOrder,
-                                Settings.shared.lyricsEnabledProviders,
+                                Settings.shared.lyricsFetchProviders,
                                 Settings.shared.preferWordSyncedLyrics,
                             ) {
                                 if (PlayerState.isPlaying) song?.let { LyricsState.fetchLyrics(it) }
@@ -355,8 +441,8 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                                         .value,
                                 timingOffsetMs = LyricsState.currentLyricsOffsetMs,
                                 isPlaying = PlayerState.isPlaying,
-                                isCasting = castState.isConnected,
-                                isBuffering = castState.isBuffering,
+                                isCasting = castStatus.first,
+                                isBuffering = castStatus.second,
                                 lyricsRetimed = LyricsState.mvLyricsRetimed,
                                 onSeek = PlayerState::seekToPosition,
                             )
@@ -367,6 +453,12 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                             UiState.showSettings = false
                             UiState.openDevtoolsSettingsRequested = false
                             UiState.openPlaylistImportRequested = false
+                        },
+                        editSidebarEnabled = !adaptiveLayout.navigationSuiteType.isNavigationBar,
+                        onEditSidebar = {
+                            UiState.showSettings = false
+                            PlayerState.closeFullscreenPlayer()
+                            LibraryState.isEditingSidebar = true
                         },
                         onOpenArtist = { artistId ->
                             UiState.showSettings = false
@@ -402,6 +494,7 @@ fun SettingsOverlay(colorScheme: ColorScheme) {
                                 SettingsChangeEffect.CONTENT,
                                 SettingsChangeEffect.AUTO_DOWNLOAD_ON_LIKE,
                                 SettingsChangeEffect.AUTO_DOWNLOAD_SAVED_COLLECTIONS,
+                                SettingsChangeEffect.AUTO_DOWNLOAD_PLAYLIST_ADDITIONS,
                                 SettingsChangeEffect.PLAYBACK_SPEED,
                                 SettingsChangeEffect.PLAYBACK_PITCH,
                                 -> {

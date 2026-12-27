@@ -1,7 +1,12 @@
 package com.metrolist.shared.playback.ffmpeg
 
+import com.metrolist.shared.playback.hasIntactAudioContainer
+import com.metrolist.shared.playback.opus.OpusMp4Remuxer
+import com.metrolist.shared.storage.FRAGMENTED_MP4_HEADER_BYTES
+import com.metrolist.shared.storage.hasOpusMp4SampleEntry
 import com.sun.net.httpserver.HttpServer
 import org.junit.Test
+import java.io.File
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,6 +22,42 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AudioDecoderTest {
+    @Test
+    fun containerCheckAcceptsWholeFilesAndRejectsDamagedOnes() {
+        val file = File.createTempFile("container", ".tmp")
+        try {
+            fun isIntact(bytes: ByteArray): Boolean {
+                file.writeBytes(bytes)
+                return hasIntactAudioContainer(file)
+            }
+            for (name in listOf("aac-140.m4a", "opus-251.webm")) {
+                val whole = javaClass.getResourceAsStream("/ffmpeg/$name")!!.use { it.readBytes() }
+                // The check reads boundaries, not audio, so the damage starts before the fixture's single mdat box.
+                val damagedTail = whole.copyOf(1000) + ByteArray(whole.size - 1000) { (it * 37 + 5).toByte() }
+
+                assertTrue(isIntact(whole), name)
+                assertFalse(isIntact(whole.copyOf(whole.size - 5)), "$name truncated")
+                assertFalse(isIntact(damagedTail), "$name mixed with other bytes")
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun detectsRemuxedOpusInCacheHeadersWithoutRejectingAac() {
+        val opus = javaClass.getResourceAsStream("/ffmpeg/opus-251.webm")!!.use { OpusMp4Remuxer.remux(it.readBytes()) }
+        // Sample tables can extend past the prefix read during cache lookup.
+        assertTrue(hasOpusMp4SampleEntry(opus.copyOfRange(0, 1024)))
+        assertTrue(hasOpusMp4SampleEntry(opus))
+        val aac = javaClass.getResourceAsStream("/ffmpeg/aac-140.m4a")!!.use { it.readNBytes(FRAGMENTED_MP4_HEADER_BYTES) }
+        assertFalse(hasOpusMp4SampleEntry(aac))
+        assertFalse(hasOpusMp4SampleEntry(aac + "Opus".encodeToByteArray()))
+        for (size in listOf(0, 1, 8, 32, 128)) {
+            assertFalse(hasOpusMp4SampleEntry(opus.copyOfRange(0, size)))
+        }
+    }
+
     @Test(timeout = 30_000)
     fun releaseWaitsForTheGrabbedFrameConsumer() {
         val grabbed = CountDownLatch(1)
@@ -63,6 +104,12 @@ class AudioDecoderTest {
         for ((name, sampleRate) in listOf("opus-251.webm" to 48_000, "aac-140.m4a" to 44_100)) {
             javaClass.getResourceAsStream("/ffmpeg/$name")!!.use { input ->
                 assertPcm(name, AudioDecoder(input, maximumSize = 0), sampleRate)
+            }
+        }
+        // A gapless handover decodes the next song at the current output's rate.
+        for ((name, sampleRate) in listOf("opus-251.webm" to 44_100, "aac-140.m4a" to 48_000)) {
+            javaClass.getResourceAsStream("/ffmpeg/$name")!!.use { input ->
+                assertPcm(name, AudioDecoder(input, maximumSize = 0, outputFormat = AudioOutputFormat(sampleRate, 2)), sampleRate)
             }
         }
     }

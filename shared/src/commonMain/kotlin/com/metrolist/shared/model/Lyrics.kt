@@ -1,6 +1,7 @@
 package com.metrolist.shared.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class WordTimestamp(
@@ -10,6 +11,7 @@ data class WordTimestamp(
     val hasTrailingSpace: Boolean = true,
     val isBackground: Boolean = false,
     val isLineTimed: Boolean = false,
+    @Transient val romanizationPending: Boolean = false,
 )
 
 @Serializable
@@ -28,12 +30,11 @@ data class LyricsEntry(
     val backgroundTranslatedText: String? = null,
     val translationLanguage: String? = null,
     val translationMode: String = "Literal",
+    @Transient val isAiTranslation: Boolean = false,
 ) : Comparable<LyricsEntry> {
-    override fun compareTo(other: LyricsEntry): Int = (time - other.time).toInt()
+    val hasTranslation: Boolean get() = !translatedText.isNullOrBlank() || !backgroundTranslatedText.isNullOrBlank()
 
-    companion object {
-        val HEAD_LYRICS_ENTRY = LyricsEntry(0L, "")
-    }
+    override fun compareTo(other: LyricsEntry): Int = (time - other.time).toInt()
 }
 
 enum class AgentType {
@@ -214,7 +215,7 @@ val LyricsProvider.supportedTimingKinds: Set<LyricsTimingKind>
                 setOf(LyricsTimingKind.LINE_SYNCED, LyricsTimingKind.UNSYNCED)
             }
 
-            LyricsProvider.USER, LyricsProvider.LYPRIO, LyricsProvider.UNISON -> {
+            LyricsProvider.USER, LyricsProvider.LYPRIO, LyricsProvider.UNISON, LyricsProvider.LIMUSIC -> {
                 setOf(LyricsTimingKind.LINE_SYNCED, LyricsTimingKind.WORD_SYNCED, LyricsTimingKind.UNSYNCED)
             }
 

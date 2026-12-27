@@ -14,6 +14,12 @@ enum class ThemeMode {
     PURE_BLACK,
 }
 
+enum class ResumeOnOpenMode {
+    NOTHING,
+    CONTINUE,
+    ASK,
+}
+
 enum class KeepScreenOnMode {
     NEVER,
     PLAYER,
@@ -48,6 +54,14 @@ enum class SliderStyle {
     SQUIGGLY,
     LINEAR,
     LINEAR_WAVY,
+
+    // Last, since portable settings store the ordinal.
+    DEFAULT_BUFFERED,
+    METRO,
+    ;
+
+    // Draws the stock Material 3 slider; DEFAULT_BUFFERED also shades the buffered part on it.
+    val isStock: Boolean get() = this == DEFAULT || this == DEFAULT_BUFFERED
 }
 
 enum class PlayerThumbnailStyle {
@@ -73,6 +87,7 @@ enum class ThemePaletteStyle {
     MONOCHROME,
     NEUTRAL,
     CONTENT,
+    DYNAMIC,
 }
 
 enum class LibraryViewType {
@@ -91,6 +106,8 @@ enum class LibraryFilterType(
     ARTISTS(5),
     ALBUMS(6),
     PODCASTS(7),
+    DOWNLOADED(8),
+    LIKED(9),
     ;
 
     companion object {
@@ -110,6 +127,9 @@ enum class LibraryContentSort {
     LENGTH,
     PLAYTIME,
     DOWNLOADED,
+    MOST_PLAYED,
+    LAST_USED,
+    RECENTLY_PLAYED,
 }
 
 enum class FontOption {
@@ -117,6 +137,7 @@ enum class FontOption {
     INTER,
     GOOGLE_SANS,
     MAPLE_MONO,
+    CUSTOM,
 }
 
 enum class AnimatedCoverResolution {
@@ -124,11 +145,6 @@ enum class AnimatedCoverResolution {
     MEDIUM_720,
     HIGH_1080,
     ORIGINAL,
-}
-
-enum class YouTubeCanvasMode {
-    SHORT_CLIPS,
-    FULL_VIDEO,
 }
 
 enum class LoudnessLevel(
@@ -196,3 +212,5 @@ enum class GridItemSize {
     BIG,
     SMALL,
 }
+
+enum class SongShareLink { YOUTUBE_MUSIC, SONG_LINK }

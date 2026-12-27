@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.api.lyrics
 
+import com.metrolist.shared.api.lyrics.romanizer.LyricsRomanizer
 import com.metrolist.shared.network.ExpectedHttpFailureStatusCodes
 import com.metrolist.shared.network.createHttpClient
 import com.metrolist.shared.settings.Settings
@@ -26,6 +27,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.Parameters
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.http.parseUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,6 +47,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.putJsonObject
 import meow.nyx.glyphmind.LanguageDetector
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -65,14 +68,16 @@ class LyricsTranslationClient(
     private val httpClient: HttpClient = createHttpClient(),
     private val modelCatalog: AiModelCatalog = AiModelCatalog(httpClient),
 ) {
-    suspend fun verifyOpenRouterTranslation(
+    /** Translates a word with a free model and returns the model that answered. */
+    suspend fun verifyFreeTranslation(
+        preset: AiProviderPreset,
         apiKey: String,
         model: String,
         targetLanguage: String,
     ): Result<String> {
-        require(model.endsWith(":free") && targetLanguage.isNotBlank())
-        val preset = checkNotNull(AiProviderPresets.find("OpenRouter"))
-        recheckFreeQuota(apiKey).exceptionOrNull()?.let { return Result.failure(it) }
+        require(targetLanguage.isNotBlank())
+        require(preset.curatedModel(model)?.info?.let(preset::allowsFreeModel) == true)
+        if (preset.id == "OpenRouter") recheckOpenRouterFreeQuota(preset, apiKey).exceptionOrNull()?.let { return Result.failure(it) }
         var verifiedModel = model
         return translateWithAiProvider(
             lines = listOf("Hello"),
@@ -88,6 +93,30 @@ class LyricsTranslationClient(
         ).map { verifiedModel }
     }
 
+    private suspend fun validateAiCredentials(
+        provider: String,
+        apiKey: String,
+        model: String = "",
+        baseUrl: String = "",
+    ): Throwable? {
+        if (apiKey.isNotBlank()) return null
+        val preset = AiProviderPresets.find(provider) ?: return IllegalArgumentException("AI API key is required")
+        if (!preset.keyless) return IllegalArgumentException("AI API key is required")
+        val effectiveModel = model.ifBlank { preset.defaultModel }
+        if (effectiveModel.isBlank() || preset.isKeylessFreeModel(effectiveModel)) return null
+        val catalogResult = modelCatalog.models(preset, apiKey, baseUrl.ifBlank { preset.endpoint })
+        val models =
+            catalogResult.getOrNull()
+                ?: return catalogResult.exceptionOrNull()
+                    ?: IllegalArgumentException("AI API key is required")
+        val catalogModel = models.firstOrNull { it.id == effectiveModel }
+        return if (catalogModel != null && preset.allowsFreeModel(catalogModel)) {
+            null
+        } else {
+            IllegalArgumentException("AI API key is required")
+        }
+    }
+
     private fun HttpRequestBuilder.aiTimeout() {
         timeout {
             requestTimeoutMillis = AI_REQUEST_TIMEOUT_MS
@@ -99,6 +128,32 @@ class LyricsTranslationClient(
         Random.nextBytes(16).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }.let {
             "${it.take(8)}-${it.substring(8, 12)}-${it.substring(12, 16)}-${it.substring(16, 20)}-${it.drop(20)}"
         }
+
+    private val openCodeSessionId =
+        "metrolist-" + Random.nextBytes(16).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
+
+    private fun isOpenCodeGoRequest(
+        provider: String,
+        url: String,
+    ): Boolean {
+        if (provider.equals("OpenCodeGo", ignoreCase = true)) return true
+        val parsed = parseUrl(url) ?: return false
+        if (!parsed.host.equals("opencode.ai", ignoreCase = true)) return false
+        val path = parsed.encodedPath.lowercase()
+        return path == "/zen/go" ||
+            path.startsWith("/zen/go/") ||
+            path == "/inference/go" ||
+            path.startsWith("/inference/go/")
+    }
+
+    private fun HttpRequestBuilder.applyOpenCodeGoHeaders(
+        provider: String,
+        url: String,
+    ) {
+        if (!isOpenCodeGoRequest(provider, url)) return
+        header("x-opencode-session", openCodeSessionId)
+        header("User-Agent", "Metrolist")
+    }
 
     suspend fun translateLyricsLines(
         lines: List<String>,
@@ -166,13 +221,20 @@ class LyricsTranslationClient(
         targetLanguage: String,
     ): Result<List<Boolean>> =
         withContext(Dispatchers.Default) {
-            val decisions = mutableMapOf<String, Boolean>()
-            Result.success(
-                lines.map { line ->
-                    currentCoroutineContext().ensureActive()
-                    decisions.getOrPut(line) { LanguageDetector.hasForeignPassage(line, targetLanguage) }
-                },
-            )
+            try {
+                check(LyricsRomanizer.prepareLanguageDetector()) { "Glyphmind language detection data is unavailable" }
+                val decisions = mutableMapOf<String, Boolean>()
+                Result.success(
+                    lines.map { line ->
+                        currentCoroutineContext().ensureActive()
+                        decisions.getOrPut(line) { LanguageDetector.hasForeignPassage(line, targetLanguage) }
+                    },
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
         }
 
     private suspend fun translateWithAiProvider(
@@ -191,7 +253,9 @@ class LyricsTranslationClient(
         onModelSelected: (String) -> Unit = {},
     ): Result<LyricsAiResult> =
         try {
-            if (apiKey.isBlank()) return Result.failure(IllegalArgumentException("AI API key is required"))
+            val preset = AiProviderPresets.find(provider)
+            val effectiveModel = if (preset?.keyless == true) model.ifBlank { preset.defaultModel } else model
+            validateAiCredentials(provider, apiKey, effectiveModel, baseUrl)?.let { return Result.failure(it) }
             val lineCount = lines.size
             val effectiveSystemPrompt =
                 systemPrompt.takeIf { it.isNotBlank() }
@@ -258,7 +322,7 @@ class LyricsTranslationClient(
                     provider = provider,
                     apiKey = apiKey,
                     baseUrl = baseUrl,
-                    model = model,
+                    model = effectiveModel,
                     systemPrompt = effectiveSystemPrompt.replace("{lineCount}", lineCount.toString()),
                     userPrompt = userPrompt,
                     schemaName = schemaName,
@@ -319,10 +383,11 @@ class LyricsTranslationClient(
         temperature: Double,
         onModelSelected: (String) -> Unit = {},
     ): Result<String> {
-        if (apiKey.isBlank()) return Result.failure(IllegalArgumentException("AI API key is required"))
+        validateAiCredentials(provider, apiKey, model, baseUrl)?.let { return Result.failure(it) }
         return when (AiProviderPresets.protocolFor(provider, baseUrl, model)) {
             AiProtocol.ANTHROPIC -> {
                 requestAnthropicCompatible(
+                    provider,
                     apiKey,
                     AiProviderPresets.requestUrl(provider, baseUrl, model),
                     model,
@@ -331,12 +396,12 @@ class LyricsTranslationClient(
                     schemaName,
                     schema,
                     maxTokens,
-                    temperature,
                 )
             }
 
             AiProtocol.GEMINI -> {
                 requestGeminiCompatible(
+                    provider,
                     apiKey,
                     baseUrl,
                     model,
@@ -375,15 +440,20 @@ class LyricsTranslationClient(
         var dailyResetMillis = 0L
     }
 
-    private val freeModelSessions = mutableMapOf<String, FreeModelSession>()
+    private val freeModelSessions = mutableMapOf<Pair<String, String>, FreeModelSession>()
     private val freeModelSessionsLock = Mutex()
 
-    private suspend fun freeModelSession(apiKey: String): FreeModelSession =
-        freeModelSessionsLock.withLock { freeModelSessions.getOrPut(apiKey) { FreeModelSession() } }
+    private suspend fun freeModelSession(
+        preset: AiProviderPreset,
+        apiKey: String,
+    ): FreeModelSession = freeModelSessionsLock.withLock { freeModelSessions.getOrPut(preset.id to apiKey) { FreeModelSession() } }
 
-    private suspend fun recheckFreeQuota(apiKey: String): Result<Unit> =
+    private suspend fun recheckOpenRouterFreeQuota(
+        preset: AiProviderPreset,
+        apiKey: String,
+    ): Result<Unit> =
         runCatchingCancellable {
-            val session = freeModelSession(apiKey)
+            val session = freeModelSession(preset, apiKey)
             session.lock.withLock {
                 if (session.dailyFailure != null && Clock.System.now().toEpochMilliseconds() < session.dailyResetMillis) {
                     val response =
@@ -409,13 +479,9 @@ class LyricsTranslationClient(
         model: String,
         request: suspend (String) -> Result<String>,
     ): Result<String> {
-        val preset = checkNotNull(AiProviderPresets.find("OpenRouter"))
-        if (!provider.equals(preset.id, ignoreCase = true) || baseUrl.ifBlank { preset.endpoint } != preset.endpoint ||
-            !model.endsWith(":free")
-        ) {
-            return request(model)
-        }
-        val session = freeModelSession(apiKey)
+        val preset = AiProviderPresets.find(provider)
+        if (preset?.hasFreeAlternatives(model) != true || baseUrl.ifBlank { preset.endpoint } != preset.endpoint) return request(model)
+        val session = freeModelSession(preset, apiKey)
         session.lock.lock()
         try {
             val now = Clock.System.now().toEpochMilliseconds()
@@ -431,7 +497,8 @@ class LyricsTranslationClient(
                             modelCatalog
                                 .models(preset, "", preset.endpoint)
                                 .getOrDefault(emptyList())
-                                .filter { it.free && it.id.endsWith(":free") }
+                                // Other free models may return the lyrics untranslated or in the wrong language.
+                                .filter { preset.curatedModel(it.id) != null && preset.allowsFreeModel(it) }
                                 .map { it.id }
                     }
                     selected =
@@ -458,13 +525,13 @@ class LyricsTranslationClient(
                         return result
                     }
 
-                    LyricsTranslationFailure.MODEL_BUSY -> {
+                    LyricsTranslationFailure.MODEL_BUSY, LyricsTranslationFailure.MODEL_UNAVAILABLE -> {
                         session.throttled[candidate] = (error as? LyricsTranslationHttpException)?.retryAtMillis(now) ?: (now + 60_000)
                         session.lastBusyFailure = error
                         PlaybackEventLog.info(
                             PlaybackEventKind.OTHER,
                             "AI lyrics free model is busy.",
-                            details = mapOf("model" to candidate, "failure" to LyricsTranslationFailure.MODEL_BUSY.name),
+                            details = mapOf("model" to candidate, "failure" to error.lyricsTranslationFailure().name),
                         )
                         selected = null
                     }
@@ -491,9 +558,15 @@ class LyricsTranslationClient(
         maxTokens: Int,
         temperature: Double,
     ): Result<String> {
+        val isOpenRouter = provider.equals("OpenRouter", ignoreCase = true) || baseUrl.contains("openrouter.ai")
+        val isKilo = provider.equals("Kilo", ignoreCase = true) || baseUrl.contains("ai-gateway.kilo.ai")
+        val isOpenAi = baseUrl.contains("api.openai.com")
+        val curated = AiProviderPresets.find(provider)?.curatedModel(model)
+        val schemaFormat = openAiResponseFormat(schemaName, schema)
+
         fun body(
             responseFormat: JsonObject?,
-            includeReasoning: Boolean = true,
+            tuned: Boolean = true,
         ) = buildJsonObject {
             if (model.isNotBlank()) put("model", JsonPrimitive(model))
             put(
@@ -511,40 +584,74 @@ class LyricsTranslationClient(
                     ),
                 ),
             )
-            put("temperature", JsonPrimitive(temperature))
-            put("max_tokens", JsonPrimitive(maxTokens))
-            if (includeReasoning && (provider.equals("OpenRouter", ignoreCase = true) || baseUrl.contains("openrouter.ai"))) {
-                put(
-                    "reasoning",
-                    buildJsonObject {
-                        // These presets support disabling reasoning to leave the output budget available for translation.
-                        if (AiProviderPresets.openRouterOfflineModels.any { it.id == model }) put("enabled", JsonPrimitive(false))
-                        put("exclude", JsonPrimitive(true))
-                    },
-                )
+            // OpenAI's current models reject max_tokens and any temperature other than the default.
+            put(if (isOpenAi) "max_completion_tokens" else "max_tokens", JsonPrimitive(maxTokens))
+            if (tuned) {
+                if (!isOpenAi && curated?.temperature != false) put("temperature", JsonPrimitive(temperature))
+                // Reason as little as the model allows, so it does not exhaust the token limit before emitting JSON.
+                val effort = curated?.reasoningEffort
+                when {
+                    isOpenRouter || isKilo -> {
+                        putJsonObject("reasoning") {
+                            when {
+                                effort == "none" || effort == "off" || (isKilo && curated == null) -> {
+                                    put("enabled", JsonPrimitive(false))
+                                    if (isKilo) put("effort", JsonPrimitive("none"))
+                                }
+
+                                effort != null -> {
+                                    put("effort", JsonPrimitive(effort))
+                                }
+                            }
+                            put("exclude", JsonPrimitive(true))
+                        }
+                    }
+
+                    effort == "off" -> {
+                        putJsonObject("thinking") { put("type", JsonPrimitive("disabled")) }
+                    }
+
+                    effort != null -> {
+                        put("reasoning_effort", JsonPrimitive(effort))
+                    }
+                }
+                if (isOpenRouter && curated?.structuredOutput == true && responseFormat == schemaFormat) {
+                    // Some hosts of the same model ignore the schema unless OpenRouter filters them out.
+                    putJsonObject("provider") { put("require_parameters", JsonPrimitive(true)) }
+                }
             }
             if (responseFormat != null) put("response_format", responseFormat)
         }
 
+        val fallbackUrl =
+            AiProviderPresets
+                .find(provider)
+                ?.takeIf { it.keyless }
+                ?.endpoint
+                ?: "https://openrouter.ai/api/v1/chat/completions"
+        val url = baseUrl.ifBlank { fallbackUrl }
         return requestWithStructuredFallback(
-            url = baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" },
+            url = url,
             bodies =
-                listOf(
-                    body(openAiResponseFormat(schemaName, schema)),
+                listOfNotNull(
+                    body(schemaFormat).takeIf { curated?.structuredOutput != false },
                     body(buildJsonObject { put("type", JsonPrimitive("json_object")) }),
+                    body(schemaFormat, tuned = false).takeIf { curated?.structuredOutput != false },
                     body(null),
-                    body(null, includeReasoning = false),
+                    body(null, tuned = false),
                 ).distinct(),
             parse = ::extractOpenAiContent,
             applyHeaders = {
-                header("Authorization", "Bearer ${apiKey.trim()}")
+                if (apiKey.isNotBlank()) header("Authorization", "Bearer ${apiKey.trim()}")
                 header("HTTP-Referer", "https://github.com/MetrolistGroup/Metrolist")
                 header("X-Title", "Metrolist")
+                applyOpenCodeGoHeaders(provider, url)
             },
         )
     }
 
     private suspend fun requestAnthropicCompatible(
+        provider: String,
         apiKey: String,
         baseUrl: String,
         model: String,
@@ -553,7 +660,6 @@ class LyricsTranslationClient(
         schemaName: String,
         schema: JsonObject,
         maxTokens: Int,
-        temperature: Double,
     ): Result<String> {
         val toolName = "return_$schemaName"
         val body =
@@ -564,14 +670,15 @@ class LyricsTranslationClient(
                 toolName = toolName,
                 schema = schema,
                 maxTokens = maxTokens,
-                temperature = temperature,
             )
+        val url = baseUrl.ifBlank { "https://api.anthropic.com/v1/messages" }
         val response =
-            httpClient.post(baseUrl.ifBlank { "https://api.anthropic.com/v1/messages" }) {
+            httpClient.post(url) {
                 contentType(ContentType.Application.Json)
                 aiTimeout()
                 header("x-api-key", apiKey.trim())
                 header("anthropic-version", "2023-06-01")
+                applyOpenCodeGoHeaders(provider, url)
                 setBody(body.toString())
             }
         val text = response.bodyAsText()
@@ -590,12 +697,11 @@ class LyricsTranslationClient(
         toolName: String,
         schema: JsonObject,
         maxTokens: Int,
-        temperature: Double,
     ): JsonObject =
         buildJsonObject {
-            put("model", JsonPrimitive(model.ifBlank { "claude-3-5-haiku-latest" }))
+            // Claude 5 models reject any temperature other than the default, so none is sent.
+            put("model", JsonPrimitive(model.ifBlank { AiProviderPresets.find("Anthropic")?.defaultModel.orEmpty() }))
             put("max_tokens", JsonPrimitive(maxTokens))
-            put("temperature", JsonPrimitive(temperature))
             put("system", JsonPrimitive(systemPrompt))
             put(
                 "messages",
@@ -630,6 +736,7 @@ class LyricsTranslationClient(
         }
 
     private suspend fun requestGeminiCompatible(
+        provider: String,
         apiKey: String,
         baseUrl: String,
         model: String,
@@ -668,6 +775,7 @@ class LyricsTranslationClient(
                 contentType(ContentType.Application.Json)
                 aiTimeout()
                 if (!url.contains("key=")) header("x-goog-api-key", apiKey.trim())
+                applyOpenCodeGoHeaders(provider, url)
                 setBody(body.toString())
             }
         val text = response.bodyAsText()
@@ -719,12 +827,18 @@ class LyricsTranslationClient(
         applyHeaders: HttpRequestBuilder.() -> Unit,
     ): Result<String> {
         bodies.forEachIndexed { bodyIndex, body ->
+            val retryable =
+                buildSet {
+                    if (bodyIndex < bodies.lastIndex) addAll(setOf(400, 422))
+                    // OpenRouter answers 404 when no host supports every required parameter.
+                    if ("provider" in body) add(404)
+                }
             val response =
                 httpClient.post(url) {
                     attributes.put(
                         ExpectedHttpFailureStatusCodes,
                         buildSet {
-                            if (bodyIndex < bodies.lastIndex) addAll(setOf(400, 422))
+                            addAll(retryable)
                             addAll(500..599)
                         },
                     )
@@ -735,7 +849,7 @@ class LyricsTranslationClient(
                 }
             val responseText = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                if (bodyIndex < bodies.lastIndex && response.status.value in setOf(400, 422)) return@forEachIndexed
+                if (response.status.value in retryable) return@forEachIndexed
                 return Result.failure(
                     LyricsTranslationHttpException(
                         response.status.value,
@@ -1477,7 +1591,9 @@ class LyricsTranslationClient(
                 }
 
                 else -> {
-                    if (apiKey.isBlank()) throw IllegalArgumentException("missing credentials")
+                    validateAiCredentials(provider, apiKey, translationModel, baseUrl)?.let {
+                        throw if (it is IllegalArgumentException) IllegalArgumentException("missing credentials") else it
+                    }
                     val detection =
                         if (activationMode == "Automatic") {
                             shouldTranslateLyrics(

@@ -91,7 +91,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.SuccessResult
 import com.metrolist.shared.api.lastfm.LastFM
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.about
+import com.metrolist.shared.generated.resources.artist_about_title
 import com.metrolist.shared.generated.resources.artist_lastfm_biography
 import com.metrolist.shared.generated.resources.artist_lastfm_listeners
 import com.metrolist.shared.generated.resources.artist_lastfm_read_more
@@ -116,6 +116,7 @@ import com.metrolist.shared.ui.components.ExpandableText
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.components.loadingShimmer
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.navigation.ContentMaxWidth
 import com.metrolist.shared.ui.utils.carouselScroll
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.parseAudienceCount
@@ -475,7 +476,7 @@ fun AboutArtistContent(
             if (!info?.description.isNullOrBlank()) {
                 item(key = "description", contentType = "description") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 24.dp)) {
-                        Text(stringResource(Res.string.about), style = MaterialTheme.typography.titleLargeEmphasized)
+                        Text(stringResource(Res.string.artist_about_title), style = MaterialTheme.typography.titleLargeEmphasized)
                         Spacer(Modifier.height(12.dp))
                         ExpandableText(
                             text = info.description,
@@ -542,7 +543,7 @@ fun AboutArtistContent(
                     val showGallery = loading || galleryPhotos.isNotEmpty()
                     if (maxWidth >= WIDE_LAYOUT_WIDTH && showGallery) {
                         val galleryHeight = maxHeight - 32.dp - bottomContentPadding
-                        Row(Modifier.widthIn(max = 1400.dp).fillMaxSize()) {
+                        Row(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) {
                             Column(Modifier.width(GALLERY_MAX_WIDTH).padding(vertical = 16.dp)) { Gallery(galleryHeight) }
                             LazyColumn(
                                 Modifier.weight(1f).fillMaxHeight(),

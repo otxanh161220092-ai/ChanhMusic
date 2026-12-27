@@ -6,6 +6,7 @@ import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.api.YouTubeRepository
+import com.metrolist.shared.auth.replaceSessionWithStoredDelegation
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.db.OfflineSongAvailability
 import com.metrolist.shared.network.createHttpClient
@@ -35,7 +36,15 @@ private fun isContentLanguage(tag: String): Boolean {
     val language = match.groupValues[1]
     val region = match.groupValues[3]
     return (language in contentLanguageCodes || canonicalLanguageTag(language) in contentLanguageCodes) &&
-        (region.isEmpty() || region.first().isDigit() || region in contentCountryCodes)
+        (region.isEmpty() || region.first().isDigit() || region in platformCountryCodes)
+}
+
+// Blank hl requires InnerTubeX's blank-locale omission so YouTube can choose the language.
+internal fun youTubeLanguage(tag: String): String {
+    val parts = tag.replace('_', '-').split('-')
+    return listOf(parts.joinToString("-"), parts.take(2).joinToString("-"), parts.first())
+        .firstOrNull { it in youTubeLanguageTags }
+        .orEmpty()
 }
 
 val coreModule =
@@ -47,10 +56,14 @@ val coreModule =
 object GlobalYouTube {
     val client = createHttpClient()
     val innerTube: InnerTube = InnerTube(client, logger = MetrolistInnerTubeLogger)
+    private val resolvedContentLocale = atomic(innerTube.locale)
+
+    // Services outside InnerTube must retain the user's language even when YouTube rejects it.
+    val contentLocale: YouTubeLocale get() = resolvedContentLocale.value
+
     val repository: YouTubeRepository =
         YouTubeRepository(
             innerTube,
-            ::currentStreamResolver,
             databaseProvider = { KoinPlatform.getKoinOrNull()?.getOrNull<MusicDatabase>() },
             offlineSongAvailabilityProvider = { KoinPlatform.getKoinOrNull()?.getOrNull<OfflineSongAvailability>() },
         )
@@ -77,7 +90,7 @@ object GlobalYouTube {
         authUser: String,
         useLoginForBrowse: Boolean,
     ) {
-        innerTube.replaceSession(cookie, visitorData, dataSyncId, authUser, useLoginForBrowse)
+        innerTube.replaceSessionWithStoredDelegation(cookie, visitorData, dataSyncId, authUser, useLoginForBrowse)
         playbackSessionGenerationCounter.incrementAndGet()
     }
 
@@ -92,13 +105,16 @@ object GlobalYouTube {
         if (contentLanguage != SYSTEM && !validContentLanguage) {
             settings.contentLanguage = SYSTEM
         }
-        val resolvedHl = if (validContentLanguage) contentLanguage else systemLanguage.substringBefore('-').substringBefore('_')
+        val resolvedHl = canonicalLanguageTag((if (validContentLanguage) contentLanguage else systemLanguage).replace('_', '-'))
         val validContentCountry = contentCountry in contentCountryCodes
         if (contentCountry != SYSTEM && !validContentCountry) {
             settings.contentCountry = SYSTEM
         }
         val resolvedGl = if (validContentCountry) contentCountry else systemCountry
 
+        // Drop the previous region's visitor when the country changes. Clearing it is enough to
+        // avoid sending a stale ID; leaving regionOverrideActive stuck true also suppressed the
+        // replacement visitor from authenticated search and ranked covers above catalog originals.
         if (resolvedGl != settings.lastResolvedContentCountry && !settings.credentialsPending) {
             settings.lastResolvedContentCountry = resolvedGl
             settings.visitorData = ""
@@ -110,8 +126,9 @@ object GlobalYouTube {
             settings.lastHomePageJson = ""
         }
 
-        innerTube.locale = YouTubeLocale(gl = resolvedGl, hl = resolvedHl)
-        innerTube.regionOverrideActive = true
+        resolvedContentLocale.value = YouTubeLocale(gl = resolvedGl, hl = resolvedHl)
+        innerTube.locale = contentLocale.copy(hl = youTubeLanguage(resolvedHl))
+        innerTube.regionOverrideActive = false
         playbackSessionGenerationCounter.incrementAndGet()
 
         Logger.i(
@@ -120,15 +137,15 @@ object GlobalYouTube {
                 "(contentLanguage=$contentLanguage contentCountry=$contentCountry " +
                 "systemLanguage=$systemLanguage systemCountry=$systemCountry)",
         )
-        _regionApplied.tryEmit(YouTubeLocale(gl = resolvedGl, hl = resolvedHl))
+        _regionApplied.tryEmit(innerTube.locale)
     }
 
     const val SYSTEM = "SYSTEM"
 
     suspend fun close() {
         currentStreamResolver()?.close()
-        runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<YouTubeCipherService>()?.dispose() }
-        runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<TokenProvider>()?.close() }
+        val _ = runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<YouTubeCipherService>()?.dispose() }
+        val _ = runCatching { KoinPlatform.getKoinOrNull()?.getOrNull<TokenProvider>()?.close() }
         innerTube.close()
         client.close()
     }
